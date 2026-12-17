@@ -33,6 +33,19 @@
     function Step([string]$Message) { Write-Host "==> $Message" -ForegroundColor Cyan }
     function Have([string]$Command) { [bool](Get-Command $Command -ErrorAction SilentlyContinue) }
 
+    # Picks up PATH changes saved since this window opened (Scoop puts some
+    # apps, mpv among them, straight on the user PATH rather than as shims).
+    function Update-SessionPath {
+        $saved = @([Environment]::GetEnvironmentVariable('Path', 'Machine'),
+            [Environment]::GetEnvironmentVariable('Path', 'User')) -join ';'
+        $seen = @{}
+        $merged = foreach ($entry in (($env:PATH, $saved) -join ';') -split ';') {
+            $key = $entry.TrimEnd('\').ToLowerInvariant()
+            if ($entry -and -not $seen.ContainsKey($key)) { $seen[$key] = $true; $entry }
+        }
+        $env:PATH = $merged -join ';'
+    }
+
     function Add-ToPath([string]$Dir) {
         # Edit the registry value directly: [Environment]::SetEnvironmentVariable
         # would turn an expandable Path (with entries like %USERPROFILE%\bin)
@@ -56,6 +69,7 @@
 
     # 1. Scoop. It may be installed but missing from this window's PATH, if the
     # window was opened before Scoop was installed.
+    Update-SessionPath
     $scoopRoot = if ($env:SCOOP) { $env:SCOOP } else { Join-Path $env:USERPROFILE 'scoop' }
     $shims = Join-Path $scoopRoot 'shims'
     if (-not (Have 'scoop') -and (Test-Path (Join-Path $shims 'scoop.ps1'))) {
@@ -101,6 +115,7 @@
     if ($tools) {
         Step "Installing $($tools -join ', ')"
         scoop install @tools
+        Update-SessionPath
     } else {
         Step 'fzf, yt-dlp, ffmpeg and mpv are already installed'
     }

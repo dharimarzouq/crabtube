@@ -28,11 +28,18 @@ jobs:
           CRABTUBE_ZIP: ${{ runner.temp }}\crabtube-windows-x86_64.zip
         run: Get-Content -Raw install.ps1 | Invoke-Expression
 
+      # A new process with the PATH the machine started with, like a terminal
+      # that was open before the first install.
       - name: Install again (update path, everything already present)
         shell: powershell
         env:
           CRABTUBE_ZIP: ${{ runner.temp }}\crabtube-windows-x86_64.zip
-        run: Get-Content -Raw install.ps1 | Invoke-Expression
+        run: |
+          $out = Get-Content -Raw install.ps1 | Invoke-Expression *>&1 | Out-String
+          Write-Host $out
+          if ($out -notmatch 'are already installed') { throw 'Second run tried to install tools again' }
+          if ($out -match 'Still missing') { throw 'Second run reported missing tools' }
+          if ($out -match 'Installing Scoop') { throw 'Second run tried to reinstall Scoop' }
 
       - name: Check the result
         shell: powershell
