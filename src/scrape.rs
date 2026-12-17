@@ -389,4 +389,27 @@ mod tests {
             "https://i.ytimg.com/vi/x/hqdefault.jpg"
         );
     }
+
+    /// Hits the real site: `cargo test -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn live_search() {
+        let v = search_youtube("rust programming", 40, &|_, _| {}).unwrap();
+        for x in &v {
+            println!(
+                "{} | {} | {} | {} | {} | {:?}",
+                x.title,
+                x.author,
+                x.duration,
+                x.views,
+                x.published,
+                x.thumbnail_path
+                    .as_ref()
+                    .map(|p| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0))
+            );
+        }
+        println!("count = {}", v.len());
+        assert!(v.len() >= 15);
+        assert!(v.iter().filter(|x| x.thumbnail_path.is_some()).count() >= v.len() - 2);
+    }
 }
