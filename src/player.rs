@@ -4,6 +4,7 @@ use crate::app::App;
 use crate::config::{expand_path, validate_quality};
 use crate::error::Result;
 use crate::scrape::Video;
+use crate::sponsorblock;
 use crate::term::{self, require_tools};
 use crate::theme::style;
 use std::path::Path;
@@ -120,12 +121,28 @@ impl App {
             args.push("--no-video".into());
         }
         args.push(format!("--ytdl-format={format}"));
+        let _skipper = self.sponsorblock(v, &mut args);
         args.push(v.url.clone());
         play_mpv(NowPlaying::for_video("Playing", v), &args)
     }
 
+    /// Starts the SponsorBlock lookup when it is on, adding mpv's script
+    /// argument. Keep the result alive until mpv exits.
+    fn sponsorblock(&self, v: &Video, args: &mut Vec<String>) -> Option<sponsorblock::Skipper> {
+        if !self.settings.sponsorblock {
+            return None;
+        }
+        let skipper = sponsorblock::start(&v.id, &self.settings.sponsorblock_categories)?;
+        args.push(skipper.mpv_arg.clone());
+        Some(skipper)
+    }
+
     pub fn listen(&self, v: &Video) -> Result<()> {
-        let args = ["--no-video", "--ytdl-format=bestaudio[ext=m4a]/bestaudio", &v.url].map(String::from);
+        let mut args = ["--no-video", "--ytdl-format=bestaudio[ext=m4a]/bestaudio"]
+            .map(String::from)
+            .to_vec();
+        let _skipper = self.sponsorblock(v, &mut args);
+        args.push(v.url.clone());
         play_mpv(NowPlaying::for_video("Playing audio", v), &args)
     }
 
@@ -168,9 +185,17 @@ impl App {
             ]
             .map(String::from),
         );
+        // yt-dlp cuts SponsorBlock segments out with ffmpeg, copying the
+        // streams rather than re-encoding, so it stays fast (cuts land on
+        // the nearest keyframe).
+        let have_ffmpeg = require_tools(&["ffmpeg"]).is_ok();
+        if self.settings.sponsorblock && have_ffmpeg && !self.settings.sponsorblock_categories.is_empty() {
+            args.push("--sponsorblock-remove".into());
+            args.push(self.settings.sponsorblock_categories.join(","));
+        }
         if format != "bestaudio" {
             args.extend(["--merge-output-format", "mp4"].map(String::from));
-            if require_tools(&["ffmpeg"]).is_err() {
+            if !have_ffmpeg {
                 println!(
                     "  {}",
                     style::warning("ffmpeg not found: video and audio may not be merged properly.")

@@ -31,9 +31,14 @@ pub struct Video {
 }
 
 fn agent() -> ureq::Agent {
+    agent_with_timeout(Duration::from_secs(10))
+}
+
+/// An HTTP client using the system's trusted certificates.
+pub fn agent_with_timeout(timeout: Duration) -> ureq::Agent {
     use ureq::tls::{RootCerts, TlsConfig};
     ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(10)))
+        .timeout_global(Some(timeout))
         .tls_config(
             TlsConfig::builder()
                 .root_certs(RootCerts::PlatformVerifier)
@@ -314,7 +319,7 @@ fn parse_video_renderer(vr: &Value) -> Option<Video> {
 }
 
 /// Percent-encodes a query string value (spaces become '+').
-fn url_encode(s: &str) -> String {
+pub fn url_encode(s: &str) -> String {
     let mut out = String::with_capacity(s.len() * 3);
     for b in s.bytes() {
         match b {

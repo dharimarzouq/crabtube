@@ -16,6 +16,8 @@ previews drawn right in the terminal. Playback goes through
 - YouTube search with thumbnail previews (no API key)
 - Watch with mpv, or listen to the audio only
 - Download with quality selection (yt-dlp)
+- Skips sponsor reads and subscribe reminders with
+  [SponsorBlock](https://sponsor.ajay.app), both when watching and in downloads
 - Downloads menu: browse and play what you've saved
 - 8 colour themes, TOML config, keyboard driven
 
@@ -107,8 +109,8 @@ Inside mpv, mpv's own keys apply (`q` quits back to the list, space pauses).
 Copy [`config/crabtube.toml`](config/crabtube.toml) to
 `~/.config/crabtube/crabtube.toml` (`%APPDATA%\crabtube\crabtube.toml` on
 Windows), or point `--config` / `CRABTUBE_CONFIG` at
-another file. Settings resolve as **flag → config file → default**. Picking a
-theme under *Settings* writes the config file.
+another file. Settings resolve as **flag → config file → default**. Changing the
+theme or SponsorBlock under *Settings* writes the config file.
 
 | Key              | Flag                   | Default                 |
 |------------------|------------------------|-------------------------|
@@ -117,6 +119,29 @@ theme under *Settings* writes the config file.
 | `downloads_path` | `-d, --downloads-path` | `~/Videos/CrabTube`     |
 | `theme`          | `-t, --theme`          | `Slate`                 |
 | `fullscreen`     | `--fullscreen[=bool]`  | `true`                  |
+| `sponsorblock`   | `--sponsorblock[=bool]` | `true`                 |
+| `sponsorblock_categories` | `--sponsorblock-categories` | `["sponsor", "selfpromo", "interaction"]` |
+
+### SponsorBlock
+
+While a video plays, CrabTube looks up its segments in
+[SponsorBlock](https://sponsor.ajay.app)'s community database and mpv skips
+them, showing "Skipped sponsor" on screen. The lookup runs alongside mpv
+starting up, so it doesn't delay playback, and if SponsorBlock is slow or down
+the video just plays normally. Each segment is skipped once, so seeking back
+into one plays it.
+
+Only the first four characters of a hash of the video ID are sent, so
+SponsorBlock can't tell which video you're watching.
+
+Downloads have the same segments cut out by yt-dlp. This needs ffmpeg. The
+cuts copy the streams rather than re-encoding, so they're fast, but they land
+on the nearest keyframe, which can be a second or so off.
+
+Turn it on or off under *Settings* or with `--sponsorblock=false`. To pick
+categories, set `sponsorblock_categories` to any of: `sponsor`, `selfpromo`,
+`interaction` (subscribe reminders), `intro`, `outro`, `preview`, `hook`,
+`music_offtopic` (non-music parts of music videos) and `filler`.
 
 ## Differences from GopherTube
 

@@ -200,14 +200,31 @@ impl App {
         }
     }
 
+    /// Theme and SponsorBlock. Changes are saved to the config file.
     fn settings_screen(&mut self) -> Result<()> {
-        let name = fzf::pick("Theme", &theme::names(), theme::current().name)?;
-        if !theme::apply(&name) {
-            return Err(format!("unknown theme {name:?}").into());
+        let mut current = String::new();
+        loop {
+            let sb = if self.settings.sponsorblock { "on" } else { "off" };
+            let theme_item = format!("Theme: {}", theme::current().name);
+            let sb_item = format!("SponsorBlock: {sb}");
+            let choice = fzf::pick("Settings", &[theme_item.as_str(), sb_item.as_str()], &current)?;
+            if choice.starts_with("Theme") {
+                let name = match fzf::pick("Theme", &theme::names(), theme::current().name) {
+                    Err(AppError::Back) => continue, // Esc: back to Settings
+                    other => other?,
+                };
+                if !theme::apply(&name) {
+                    return Err(format!("unknown theme {name:?}").into());
+                }
+                self.settings.theme = name;
+                current = format!("Theme: {}", theme::current().name);
+            } else {
+                self.settings.sponsorblock = !self.settings.sponsorblock;
+                let sb = if self.settings.sponsorblock { "on" } else { "off" };
+                current = format!("SponsorBlock: {sb}");
+            }
+            config::save(&self.settings).map_err(|e| format!("setting applied but not saved: {e}"))?;
         }
-        self.settings.theme = name;
-        config::save(&self.settings).map_err(|e| format!("theme applied but not saved: {e}"))?;
-        Ok(())
     }
 }
 

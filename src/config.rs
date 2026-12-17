@@ -49,6 +49,8 @@ pub struct FileConfig {
     pub downloads_path: Option<String>,
     pub theme: Option<String>,
     pub fullscreen: Option<bool>,
+    pub sponsorblock: Option<bool>,
+    pub sponsorblock_categories: Option<Vec<String>>,
 }
 
 /// The resolved settings the app runs with.
@@ -60,6 +62,8 @@ pub struct Settings {
     pub downloads_path: String,
     pub theme: String,
     pub fullscreen: bool,
+    pub sponsorblock: bool,
+    pub sponsorblock_categories: Vec<String>,
 }
 
 /// Reads the config file. A missing file is not an error.
@@ -82,6 +86,8 @@ pub fn save(s: &Settings) -> Result<(), String> {
         downloads_path: Some(s.downloads_path.clone()),
         theme: Some(s.theme.clone()),
         fullscreen: Some(s.fullscreen),
+        sponsorblock: Some(s.sponsorblock),
+        sponsorblock_categories: Some(s.sponsorblock_categories.clone()),
     };
     let text = toml::to_string(&file).map_err(|e| e.to_string())?;
     std::fs::write(&s.config_path, text).map_err(|e| e.to_string())

@@ -14,3 +14,8 @@ theme = "Slate"
 # Start mpv in fullscreen for video playback (default: true).
 # Set to false to play in a windowed mpv (e.g. on a tiling window manager).
 fullscreen = true
+# Skip sponsor segments with SponsorBlock (https://sponsor.ajay.app). Default: true
+sponsorblock = true
+# Which segments to skip. Any of: sponsor, selfpromo, interaction (subscribe
+# reminders), intro, outro, preview, hook, music_offtopic, filler
+sponsorblock_categories = ["sponsor", "selfpromo", "interaction"]

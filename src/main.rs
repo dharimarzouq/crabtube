@@ -7,6 +7,7 @@ mod fzf;
 mod player;
 mod preview;
 mod scrape;
+mod sponsorblock;
 mod term;
 mod theme;
 mod thumb;
@@ -42,6 +43,14 @@ struct Cli {
     /// Start mpv in fullscreen (--fullscreen=false for a window) [default: true]
     #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true")]
     fullscreen: Option<bool>,
+
+    /// Skip sponsor segments with SponsorBlock (--sponsorblock=false to turn off) [default: true]
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true")]
+    sponsorblock: Option<bool>,
+
+    /// SponsorBlock categories to skip, comma-separated [default: sponsor,selfpromo,interaction]
+    #[arg(long, value_name = "LIST", value_delimiter = ',', value_parser = sponsorblock::validate_category)]
+    sponsorblock_categories: Option<Vec<String>>,
 }
 
 fn resolve(cli: Cli) -> Result<Settings, String> {
@@ -50,6 +59,17 @@ fn resolve(cli: Cli) -> Result<Settings, String> {
     let quality = match cli.quality.or(file.quality) {
         Some(q) => config::validate_quality(&q).map_err(|e| format!("{}: {e}", config_path.display()))?,
         None => config::DEFAULT_QUALITY.to_string(),
+    };
+    let sponsorblock_categories = match cli.sponsorblock_categories.or(file.sponsorblock_categories) {
+        Some(cats) => cats
+            .iter()
+            .map(|c| sponsorblock::validate_category(c))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("{}: {e}", config_path.display()))?,
+        None => sponsorblock::DEFAULT_CATEGORIES
+            .iter()
+            .map(|c| c.to_string())
+            .collect(),
     };
     Ok(Settings {
         search_limit: cli
@@ -67,6 +87,8 @@ fn resolve(cli: Cli) -> Result<Settings, String> {
             .or(file.theme)
             .unwrap_or_else(|| config::DEFAULT_THEME.to_string()),
         fullscreen: cli.fullscreen.or(file.fullscreen).unwrap_or(true),
+        sponsorblock: cli.sponsorblock.or(file.sponsorblock).unwrap_or(true),
+        sponsorblock_categories,
         config_path,
     })
 }
