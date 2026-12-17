@@ -1,0 +1,16 @@
+# CrabTube configuration file
+# Copy this file to ~/.config/crabtube/crabtube.toml and customize as needed.
+# Command-line flags override anything set here.
+
+# Number of search results to fetch (lower it to increase speed). Default: 30
+search_limit = 30
+# Default video quality: any "<height>p" (e.g. 1080p, 720p, 480p, 360p) or "Audio"
+quality = "720p"
+# Where downloads are saved. $VARS and a leading ~ are expanded.
+downloads_path = "~/Videos/CrabTube"
+# Theme: Slate, Tokyo Night, Catppuccin Mocha, Gruvbox, Nord, Dracula,
+# Rose Pine or Everforest
+theme = "Slate"
+# Start mpv in fullscreen for video playback (default: true).
+# Set to false to play in a windowed mpv (e.g. on a tiling window manager).
+fullscreen = true
