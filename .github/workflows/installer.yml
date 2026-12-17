@@ -1,0 +1,58 @@
+name: Installer
+
+# Runs install.ps1 for real on a fresh Windows machine, the way a user would
+# (piped into iex, in Windows PowerShell 5.1), using a freshly built zip.
+on:
+  push:
+    branches: [main]
+    paths: ['install.ps1', '.github/workflows/installer.yml']
+  pull_request:
+    paths: ['install.ps1', '.github/workflows/installer.yml']
+  workflow_dispatch:
+
+jobs:
+  install:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release
+      - name: Package
+        shell: pwsh
+        run: Compress-Archive -Path target/release/crabtube.exe, README.md, LICENSE -DestinationPath "$env:RUNNER_TEMP\crabtube-windows-x86_64.zip"
+
+      - name: Install (first run)
+        shell: powershell
+        env:
+          CRABTUBE_ZIP: ${{ runner.temp }}\crabtube-windows-x86_64.zip
+        run: Get-Content -Raw install.ps1 | Invoke-Expression
+
+      - name: Install again (update path, everything already present)
+        shell: powershell
+        env:
+          CRABTUBE_ZIP: ${{ runner.temp }}\crabtube-windows-x86_64.zip
+        run: Get-Content -Raw install.ps1 | Invoke-Expression
+
+      - name: Check the result
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\crabtube'
+          $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment')
+          $userPath = $key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+          $kind = $key.GetValueKind('Path')
+          Write-Host "User Path ($kind): $userPath"
+          if ($kind -ne 'ExpandString') { throw "User Path is $kind, expected ExpandString" }
+          $hits = @($userPath -split ';' | Where-Object { $_.TrimEnd('\') -eq $dir })
+          if ($hits.Count -ne 1) { throw "Install dir is on the user Path $($hits.Count) times, expected once" }
+          # A new shell sees the updated user Path, like a new terminal would.
+          $env:PATH = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+          foreach ($tool in 'crabtube', 'fzf', 'yt-dlp', 'ffmpeg', 'mpv') {
+            $cmd = Get-Command $tool -ErrorAction SilentlyContinue
+            if (-not $cmd) { throw "$tool is not on PATH" }
+            Write-Host "$tool -> $($cmd.Source)"
+          }
+          crabtube --version
+          fzf --version
+          if ($LASTEXITCODE -ne 0) { throw 'fzf failed' }

@@ -46,20 +46,35 @@ cargo install --path .
 cargo build --release   # binary at target/release/crabtube
 ```
 
-Every push to `main` also builds Linux and Windows binaries. They're on the
-**Actions** tab, under each run's *Artifacts*.
+Ready-made binaries for Windows, Linux and macOS (Apple Silicon) are on the
+[Releases](https://github.com/dharimarzouq/crabtube/releases) page.
 
 ### Windows
 
-CrabTube runs natively on Windows; you don't need WSL. Install the tools with
-[Scoop](https://scoop.sh):
+CrabTube runs natively on Windows; you don't need WSL. Paste this into
+PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/dharimarzouq/crabtube/main/install.ps1 | iex
+```
+
+It installs [Scoop](https://scoop.sh) if you don't have it, uses it to install
+whichever of fzf, yt-dlp, ffmpeg and mpv are missing, then puts `crabtube.exe`
+in `%LOCALAPPDATA%\Programs\crabtube` and adds it to your PATH. Nothing needs
+administrator rights. Run the same line again to update CrabTube.
+[`install.ps1`](install.ps1) is short if you'd like to read it first.
+
+To uninstall, delete `%LOCALAPPDATA%\Programs\crabtube`, remove it from your
+user PATH, and, if you want, run `scoop uninstall fzf yt-dlp ffmpeg mpv`.
+
+Prefer to do it by hand? Download `crabtube-windows-x86_64.zip` from the
+[latest release](https://github.com/dharimarzouq/crabtube/releases/latest),
+then:
 
 ```powershell
 scoop bucket add extras   # mpv lives here
 scoop install fzf yt-dlp ffmpeg extras/mpv
 ```
-
-Then put `crabtube.exe` anywhere on your `PATH`, or run it from where it is.
 
 Use **Windows Terminal**, the default on Windows 11. The old console window
 works, but it draws thumbnails poorly.
