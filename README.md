@@ -135,6 +135,13 @@ theme under *Settings* writes the config file.
 - chafa is optional: thumbnails are drawn in 24-bit colour by a built-in
   renderer, or in 256 colours on terminals without 24-bit support.
 
+## Releasing
+
+Bump `version` in `Cargo.toml`, push to `main`, then open **Actions →
+Release → Run workflow**. It builds Windows, Linux and macOS binaries and
+publishes them as release `v<version>`, which is what the Windows installer
+downloads. Pushing a `v*` tag does the same.
+
 ## License
 
 GPL-3.0, the same as the original GopherTube, which this is a derivative of.

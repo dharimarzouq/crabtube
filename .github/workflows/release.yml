@@ -1,7 +1,11 @@
 name: Release
 
-# Push a tag such as v0.2.0 to build binaries and publish a GitHub release.
+# Publishes a GitHub release with binaries, in either of two ways:
+#  - Actions tab -> Release -> "Run workflow": releases the version in
+#    Cargo.toml (e.g. 0.1.0 becomes tag v0.1.0), tagging the chosen branch.
+#  - Pushing a tag such as v0.2.0.
 on:
+  workflow_dispatch:
   push:
     tags: ['v*']
 
@@ -39,6 +43,15 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+      - name: Work out the tag
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            tag="$GITHUB_REF_NAME"
+          else
+            tag="v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          fi
+          echo "TAG=$tag" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -46,4 +59,10 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release $TAG already exists. Bump the version in Cargo.toml first."
+            exit 1
+          fi
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "CrabTube $TAG" --generate-notes
