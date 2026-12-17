@@ -1,7 +1,9 @@
 # CrabTube
 
-A simple terminal YouTube client for searching, watching, listening to and
-downloading videos. It's a Rust port of
+[![CI](https://github.com/dharimarzouq/crabtube/actions/workflows/ci.yml/badge.svg)](https://github.com/dharimarzouq/crabtube/actions/workflows/ci.yml)
+
+A simple terminal YouTube client for Linux, macOS and Windows: search, watch,
+listen to and download videos. It's a Rust port of
 [GopherTube](https://github.com/KrishnaSSH/GopherTube) by KrishnaSSH.
 
 It scrapes YouTube's search page for results, so you don't need an API key.
@@ -38,6 +40,30 @@ cargo install --path .
 cargo build --release   # binary at target/release/crabtube
 ```
 
+Every push to `main` also builds Linux and Windows binaries. They're on the
+**Actions** tab, under each run's *Artifacts*.
+
+### Windows
+
+CrabTube runs natively on Windows; you don't need WSL. Install the tools with
+[Scoop](https://scoop.sh):
+
+```powershell
+scoop bucket add extras   # mpv lives here
+scoop install fzf yt-dlp ffmpeg extras/mpv
+```
+
+and get chafa from its [download page](https://hpjansson.org/chafa/download/)
+(add the folder holding `chafa.exe` to your `PATH`). Then put `crabtube.exe`
+anywhere on your `PATH`, or run it from where it is.
+
+Use **Windows Terminal**, the default on Windows 11. The old console window
+works, but it draws thumbnails poorly.
+
+On Windows the config file lives at `%APPDATA%\crabtube\crabtube.toml` and
+downloads go to `%USERPROFILE%\Videos\CrabTube`. Paths in the config may use
+`~`, `$VAR` or `%VAR%`.
+
 ## Usage
 
 ```bash
@@ -60,7 +86,8 @@ Inside mpv, mpv's own keys apply (`q` quits back to the list, space pauses).
 ## Configuration
 
 Copy [`config/crabtube.toml`](config/crabtube.toml) to
-`~/.config/crabtube/crabtube.toml`, or point `--config` / `CRABTUBE_CONFIG` at
+`~/.config/crabtube/crabtube.toml` (`%APPDATA%\crabtube\crabtube.toml` on
+Windows), or point `--config` / `CRABTUBE_CONFIG` at
 another file. Settings resolve as **flag → config file → default**. Picking a
 theme under *Settings* writes the config file.
 
@@ -68,7 +95,7 @@ theme under *Settings* writes the config file.
 |------------------|------------------------|-------------------------|
 | `search_limit`   | `-l, --search-limit`   | `30`                    |
 | `quality`        | `-q, --quality`        | `720p`                  |
-| `downloads_path` | `-d, --downloads-path` | `$HOME/Videos/CrabTube` |
+| `downloads_path` | `-d, --downloads-path` | `~/Videos/CrabTube`     |
 | `theme`          | `-t, --theme`          | `Slate`                 |
 | `fullscreen`     | `--fullscreen[=bool]`  | `true`                  |
 
@@ -82,6 +109,9 @@ theme under *Settings* writes the config file.
 - Theme names are checked on the command line, and invalid values get a clear
   error.
 - Works with older fzf versions, such as Debian/Ubuntu's 0.44.
+- Runs natively on Windows. Previews are drawn by CrabTube itself instead of
+  `sh` scripts, and the terminal is driven through the OS APIs instead of
+  `stty`.
 - Thumbnails download on a fixed pool of 8 threads instead of one per video.
 
 ## License

@@ -11,18 +11,18 @@ mod term;
 mod theme;
 
 use clap::Parser;
-use config::{Settings, expand_env};
+use config::Settings;
 use std::path::PathBuf;
 
 /// A simple terminal based YouTube interface.
 #[derive(Parser)]
 #[command(name = "crabtube", version, author)]
 struct Cli {
-    /// Config file [default: $HOME/.config/crabtube/crabtube.toml]
+    /// Config file [default: ~/.config/crabtube/crabtube.toml, %APPDATA%\crabtube\crabtube.toml on Windows]
     #[arg(short, long, env = "CRABTUBE_CONFIG", value_name = "FILE")]
     config: Option<PathBuf>,
 
-    /// Where downloads are saved [default: $HOME/Videos/CrabTube]
+    /// Where downloads are saved [default: ~/Videos/CrabTube]
     #[arg(short, long, value_name = "DIR")]
     downloads_path: Option<String>,
 
@@ -44,9 +44,7 @@ struct Cli {
 }
 
 fn resolve(cli: Cli) -> Result<Settings, String> {
-    let config_path = cli
-        .config
-        .unwrap_or_else(|| PathBuf::from(expand_env(config::DEFAULT_CONFIG_PATH)));
+    let config_path = cli.config.unwrap_or_else(config::default_config_path);
     let file = config::load(&config_path)?;
     let quality = match cli.quality.or(file.quality) {
         Some(q) => config::validate_quality(&q).map_err(|e| format!("{}: {e}", config_path.display()))?,
@@ -62,7 +60,7 @@ fn resolve(cli: Cli) -> Result<Settings, String> {
         downloads_path: cli
             .downloads_path
             .or(file.downloads_path)
-            .unwrap_or_else(|| expand_env(config::DEFAULT_DOWNLOADS_PATH)),
+            .unwrap_or_else(config::default_downloads_path),
         theme: cli
             .theme
             .or(file.theme)
@@ -73,16 +71,24 @@ fn resolve(cli: Cli) -> Result<Settings, String> {
 }
 
 fn run() -> Result<(), String> {
+    term::init_console();
     let mut settings = resolve(Cli::parse())?;
     term::require_tools(&["fzf", "chafa"]).map_err(|e| format!("{e} (both are required)"))?;
     if !theme::apply(&settings.theme) {
         settings.theme = theme::current().name.to_string();
     }
     term::guard_terminal();
-    app::App { settings }.run().map_err(|e| e.to_string())
+    let result = app::App { settings }.run().map_err(|e| e.to_string());
+    preview::cleanup();
+    result
 }
 
 fn main() {
+    // fzf calls back into this binary to draw previews.
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some(preview::ARG) {
+        std::process::exit(preview::run(&args[2..]));
+    }
     if let Err(e) = run() {
         eprintln!("error: {e}");
         std::process::exit(1);

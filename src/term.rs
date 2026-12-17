@@ -4,13 +4,10 @@
 use crate::error::AppError;
 use crate::theme::style;
 use std::io::{self, BufRead, Write};
-use std::process::{Command, Stdio};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 static IN_SCREEN: AtomicBool = AtomicBool::new(false);
-static STTY_SAVED: Mutex<Option<String>> = Mutex::new(None);
 
 fn out(s: &str) {
     let mut o = io::stdout().lock();
@@ -40,63 +37,132 @@ pub fn leave_screen() {
     }
 }
 
-fn stty(args: &[&str]) -> Option<String> {
-    let o = Command::new("stty")
-        .args(args)
-        .stdin(Stdio::inherit())
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
-    o.status
-        .success()
-        .then(|| String::from_utf8_lossy(&o.stdout).trim().to_string())
-}
-
 /// Undoes [`quiet_input`] when dropped.
 pub struct QuietGuard(bool);
 
 impl Drop for QuietGuard {
     fn drop(&mut self) {
         if self.0 {
-            // Reads return 0 at once in this mode, so this drains what was
-            // typed meanwhile and stops.
-            let _ = io::copy(&mut io::stdin().lock(), &mut io::sink());
-            restore_tty();
+            tty::discard_input();
+            tty::restore();
         }
     }
 }
 
 /// Stops typed keys from echoing onto a screen we are drawing and, on
 /// restore, discards whatever was typed meanwhile so it cannot leak into the
-/// next menu. A no-op when stdin is not a terminal.
+/// next menu. Ctrl+C still works. A no-op when stdin is not a terminal.
 pub fn quiet_input() -> QuietGuard {
-    let Some(saved) = stty(&["-g"]) else {
-        return QuietGuard(false);
-    };
-    *STTY_SAVED.lock().unwrap() = Some(saved);
-    // Keep signal generation on (Ctrl+C still works); reads must not block.
-    if stty(&["-echo", "-icanon", "min", "0", "time", "0"]).is_none() {
-        return QuietGuard(false);
-    }
-    QuietGuard(true)
+    QuietGuard(tty::quiet())
 }
 
-fn restore_tty() {
-    let saved = STTY_SAVED.lock().map(|mut g| g.take()).unwrap_or(None);
-    if let Some(s) = saved {
-        stty(&[&s]);
-    }
+/// Prepares the console for escape sequences. Only Windows' older console
+/// needs this; elsewhere it does nothing.
+pub fn init_console() {
+    tty::enable_vt();
 }
 
-/// Makes sure Ctrl+C, SIGTERM and hangups leave the terminal usable instead
-/// of stuck on the alternate screen with no cursor or echo.
+/// Makes sure Ctrl+C, SIGTERM, hangups (and closing the console window on
+/// Windows) leave the terminal usable instead of stuck on the alternate
+/// screen with no cursor or echo.
 pub fn guard_terminal() {
     let _ = ctrlc::set_handler(|| {
-        restore_tty();
+        tty::restore();
         leave_screen();
         out("\x1b[?25h");
         std::process::exit(130);
     });
+}
+
+#[cfg(unix)]
+mod tty {
+    use std::sync::Mutex;
+
+    static SAVED: Mutex<Option<libc::termios>> = Mutex::new(None);
+    const FD: i32 = libc::STDIN_FILENO;
+
+    pub fn quiet() -> bool {
+        // SAFETY: plain termios calls on stdin with a zeroed, then filled, struct.
+        unsafe {
+            if libc::isatty(FD) == 0 {
+                return false;
+            }
+            let mut t: libc::termios = std::mem::zeroed();
+            if libc::tcgetattr(FD, &mut t) != 0 {
+                return false;
+            }
+            *SAVED.lock().unwrap_or_else(|e| e.into_inner()) = Some(t);
+            let mut q = t;
+            q.c_lflag &= !(libc::ECHO | libc::ICANON); // ISIG stays on
+            q.c_cc[libc::VMIN] = 0;
+            q.c_cc[libc::VTIME] = 0;
+            libc::tcsetattr(FD, libc::TCSANOW, &q) == 0
+        }
+    }
+
+    pub fn discard_input() {
+        // SAFETY: drops the terminal's pending input; harmless on a non-tty.
+        unsafe { libc::tcflush(FD, libc::TCIFLUSH) };
+    }
+
+    pub fn restore() {
+        let saved = SAVED.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(t) = saved {
+            // SAFETY: restores attributes previously read from the same fd.
+            unsafe { libc::tcsetattr(FD, libc::TCSANOW, &t) };
+        }
+    }
+
+    pub fn enable_vt() {}
+}
+
+#[cfg(windows)]
+mod tty {
+    use std::sync::Mutex;
+    use windows_sys::Win32::System::Console::{
+        ENABLE_ECHO_INPUT, ENABLE_LINE_INPUT, ENABLE_VIRTUAL_TERMINAL_PROCESSING, FlushConsoleInputBuffer,
+        GetConsoleMode, GetStdHandle, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, SetConsoleMode,
+    };
+
+    static SAVED: Mutex<Option<u32>> = Mutex::new(None);
+
+    pub fn quiet() -> bool {
+        // SAFETY: console mode calls on this process's own stdin handle.
+        unsafe {
+            let h = GetStdHandle(STD_INPUT_HANDLE);
+            let mut mode = 0;
+            if GetConsoleMode(h, &mut mode) == 0 {
+                return false;
+            }
+            *SAVED.lock().unwrap_or_else(|e| e.into_inner()) = Some(mode);
+            // ENABLE_PROCESSED_INPUT stays on, so Ctrl+C still interrupts.
+            SetConsoleMode(h, mode & !(ENABLE_ECHO_INPUT | ENABLE_LINE_INPUT)) != 0
+        }
+    }
+
+    pub fn discard_input() {
+        // SAFETY: drops pending console input events.
+        unsafe { FlushConsoleInputBuffer(GetStdHandle(STD_INPUT_HANDLE)) };
+    }
+
+    pub fn restore() {
+        let saved = SAVED.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(mode) = saved {
+            // SAFETY: restores the mode previously read from the same handle.
+            unsafe { SetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), mode) };
+        }
+    }
+
+    pub fn enable_vt() {
+        // SAFETY: adds VT processing to stdout's console mode, if it is a console.
+        unsafe {
+            let h = GetStdHandle(STD_OUTPUT_HANDLE);
+            let mut mode = 0;
+            if GetConsoleMode(h, &mut mode) != 0 {
+                SetConsoleMode(h, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+            }
+        }
+    }
 }
 
 pub fn print_progress(label: &str, current: usize, total: usize) {
@@ -146,13 +212,35 @@ pub fn require_tools(names: &[&str]) -> Result<(), String> {
 }
 
 fn on_path(name: &str) -> bool {
-    use std::os::unix::fs::PermissionsExt;
     let Some(path) = std::env::var_os("PATH") else {
         return false;
     };
-    std::env::split_paths(&path).any(|dir| {
-        std::fs::metadata(dir.join(name))
-            .map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-            .unwrap_or(false)
-    })
+    std::env::split_paths(&path).any(|dir| is_executable(&dir.join(name)))
+}
+
+#[cfg(unix)]
+fn is_executable(p: &std::path::Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
+/// Windows finds `mpv` as mpv.exe (or .cmd, ...) through PATHEXT.
+#[cfg(windows)]
+fn is_executable(p: &std::path::Path) -> bool {
+    let exts = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
+    p.is_file()
+        || exts
+            .split(';')
+            .filter_map(|e| e.strip_prefix('.'))
+            .any(|e| p.with_extension(e).is_file())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn finds_tools_on_path() {
+        let shell = if cfg!(windows) { "cmd" } else { "sh" };
+        assert!(super::require_tools(&[shell]).is_ok());
+        assert!(super::require_tools(&["definitely-not-a-real-tool-xyz"]).is_err());
+    }
 }

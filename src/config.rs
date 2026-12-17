@@ -7,8 +7,39 @@ use std::path::{Path, PathBuf};
 pub const DEFAULT_SEARCH_LIMIT: usize = 30;
 pub const DEFAULT_QUALITY: &str = "720p";
 pub const DEFAULT_THEME: &str = "Slate";
-pub const DEFAULT_CONFIG_PATH: &str = "$HOME/.config/crabtube/crabtube.toml";
-pub const DEFAULT_DOWNLOADS_PATH: &str = "$HOME/Videos/CrabTube";
+
+/// The user's home directory: $HOME, or %USERPROFILE% on Windows.
+pub fn home_dir() -> Option<PathBuf> {
+    ["HOME", "USERPROFILE"]
+        .into_iter()
+        .filter_map(std::env::var_os)
+        .find(|v| !v.is_empty())
+        .map(PathBuf::from)
+}
+
+/// ~/.config/crabtube/crabtube.toml, or %APPDATA%\crabtube\crabtube.toml on Windows.
+pub fn default_config_path() -> PathBuf {
+    if cfg!(windows)
+        && let Some(appdata) = std::env::var_os("APPDATA").filter(|v| !v.is_empty())
+    {
+        return PathBuf::from(appdata).join("crabtube").join("crabtube.toml");
+    }
+    home_dir()
+        .unwrap_or_default()
+        .join(".config")
+        .join("crabtube")
+        .join("crabtube.toml")
+}
+
+/// ~/Videos/CrabTube (%USERPROFILE%\Videos\CrabTube on Windows).
+pub fn default_downloads_path() -> String {
+    home_dir()
+        .unwrap_or_default()
+        .join("Videos")
+        .join("CrabTube")
+        .to_string_lossy()
+        .into_owned()
+}
 
 /// The config file as written on disk. Every key is optional.
 #[derive(Debug, Default, Deserialize, Serialize, PartialEq)]
@@ -71,7 +102,10 @@ pub fn validate_quality(s: &str) -> Result<String, String> {
 }
 
 /// Expands $VAR and ${VAR} the way a shell would; unset variables become "".
+/// On Windows, %VAR% is expanded too.
 pub fn expand_env(s: &str) -> String {
+    let expanded = expand_percent(s);
+    let s: &str = &expanded;
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
     while let Some(i) = rest.find('$') {
@@ -100,13 +134,43 @@ pub fn expand_env(s: &str) -> String {
     out
 }
 
-/// Expands $VARS and a leading ~.
+/// Expands %VAR% (Windows only); unknown names are left as they are.
+fn expand_percent(s: &str) -> String {
+    if !cfg!(windows) {
+        return s.to_string();
+    }
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find('%') {
+        out.push_str(&rest[..i]);
+        let after = &rest[i + 1..];
+        match after.find('%').map(|end| (&after[..end], end)) {
+            Some((name, end)) if !name.is_empty() => match std::env::var(name) {
+                Ok(v) => {
+                    out.push_str(&v);
+                    rest = &after[end + 1..];
+                }
+                Err(_) => {
+                    out.push('%');
+                    rest = after;
+                }
+            },
+            _ => {
+                out.push('%');
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Expands $VARS (and %VARS% on Windows) and a leading ~.
 pub fn expand_path(p: &str) -> PathBuf {
     let p = expand_env(p);
-    if (p == "~" || p.starts_with("~/"))
-        && let Some(home) = std::env::var_os("HOME")
-    {
-        return PathBuf::from(home).join(p.trim_start_matches('~').trim_start_matches('/'));
+    let tilde = p == "~" || p.starts_with("~/") || (cfg!(windows) && p.starts_with("~\\"));
+    if tilde && let Some(home) = home_dir() {
+        return home.join(p[1..].trim_start_matches(['/', '\\']));
     }
     PathBuf::from(p)
 }
@@ -133,6 +197,32 @@ mod tests {
         assert_eq!(expand_env("/a/${CRABTUBE_TEST_VAR}y"), "/a/xy");
         assert_eq!(expand_env("$CRABTUBE_UNSET_VAR/z"), "/z");
         assert_eq!(expand_env("a$"), "a$");
+    }
+
+    #[test]
+    fn expands_tilde() {
+        let home = home_dir().unwrap();
+        assert_eq!(expand_path("~/Videos"), home.join("Videos"));
+        assert_eq!(expand_path("~"), home);
+        assert_eq!(expand_path("/abs/~x"), PathBuf::from("/abs/~x"));
+    }
+
+    #[test]
+    fn default_paths_live_under_home() {
+        let home = home_dir().unwrap();
+        assert!(Path::new(&default_downloads_path()).starts_with(&home));
+        if !cfg!(windows) {
+            assert!(default_config_path().starts_with(&home));
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn expands_percent_vars() {
+        // SAFETY: tests touching this variable run in this test only.
+        unsafe { std::env::set_var("CRABTUBE_PCT", "v") };
+        assert_eq!(expand_env(r"C:\%CRABTUBE_PCT%\x"), r"C:\v\x");
+        assert_eq!(expand_env("100% sure %NOPE_XYZ%"), "100% sure %NOPE_XYZ%");
     }
 
     #[test]

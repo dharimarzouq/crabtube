@@ -1,52 +1,165 @@
-//! Preview commands fzf runs for the highlighted row.
+//! Preview panes. fzf runs `crabtube __preview <kind> <row>` for the
+//! highlighted row; the row data comes from a file named in the environment.
+//! Passing only a number through the shell means no quoting problems on any
+//! platform, whatever a title or file name contains.
 
-/// Renders the thumbnail with chafa, then the metadata below.
-/// Fields (tab-delimited rows): 1 idx, 2 title, 3 thumb, 4 duration,
-/// 5 author, 6 views, 7 published. fzf shell-quotes every placeholder.
-const SEARCH_PREVIEW_SCRIPT: &str = r#"thumb="$1"
-w=$FZF_PREVIEW_COLUMNS
-h=$((FZF_PREVIEW_LINES - 5))
-if [ -s "$thumb" ] && [ -f "$thumb" ]; then
-  chafa --align=left,top --size=${w}x${h} "$thumb" 2>/dev/null
-fi
-echo
-printf '%s\n' "$2"
-printf '%s\n' "$3"
-printf '%s · %s · %s\n' "$4" "$5" "$6""#;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
-/// Shows the thumbnail yt-dlp saved next to a download. The downloads
-/// directory is exported through the environment instead of being spliced
-/// into the command, so odd characters in paths are harmless.
-const DOWNLOADS_PREVIEW_SCRIPT: &str = r#"file="$1"
-thumb="$CRABTUBE_DIR/${file%.*}.jpg"
-w=$FZF_PREVIEW_COLUMNS
-h=$((FZF_PREVIEW_LINES - 3))
-if [ -f "$thumb" ]; then
-  chafa --align=left,top --size=${w}x${h} "$thumb" 2>/dev/null
-fi
-echo
-printf '%s\n' "$file""#;
+/// The hidden first argument that turns the binary into the preview helper.
+pub const ARG: &str = "__preview";
+/// Environment variable naming the tab-separated rows file.
+pub const ROWS_ENV: &str = "CRABTUBE_ROWS";
+/// Environment variable naming the downloads directory.
+pub const DIR_ENV: &str = "CRABTUBE_DIR";
 
-fn sh_quote(script: &str) -> String {
-    format!("'{}'", script.replace('\'', r"'\''"))
+#[derive(Clone, Copy)]
+pub enum Kind {
+    /// Rows: idx, title, thumb, duration, author, views, published.
+    Search,
+    /// Rows: idx, file name.
+    Download,
 }
 
-pub fn search_cmd() -> String {
-    format!(
-        "sh -c {} sh {{3}} {{2}} {{5}} {{4}} {{7}} {{6}}",
-        sh_quote(SEARCH_PREVIEW_SCRIPT)
-    )
+impl Kind {
+    fn as_str(self) -> &'static str {
+        match self {
+            Kind::Search => "search",
+            Kind::Download => "download",
+        }
+    }
 }
 
-pub fn downloads_cmd() -> String {
-    format!("sh -c {} sh {{}}", sh_quote(DOWNLOADS_PREVIEW_SCRIPT))
+/// The --preview command line for fzf.
+pub fn command(kind: Kind) -> String {
+    let exe = std::env::current_exe()
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| "crabtube".into());
+    format!("{} {ARG} {} {{1}}", quote(&exe), kind.as_str())
+}
+
+/// Quotes the executable path for the shell fzf uses: $SHELL on Unix.
+#[cfg(unix)]
+fn quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', r"'\''"))
+}
+
+/// Quotes the executable path for cmd.exe, which fzf uses on Windows.
+/// Windows paths cannot contain a double quote.
+#[cfg(windows)]
+fn quote(s: &str) -> String {
+    format!("\"{s}\"")
+}
+
+/// Writes the rows fzf shows to a file the preview helper can read, and
+/// returns the environment entry pointing at it.
+pub fn rows_file(rows: &str) -> std::io::Result<(String, String)> {
+    let path = rows_path();
+    std::fs::write(&path, rows)?;
+    Ok((ROWS_ENV.into(), path.to_string_lossy().into_owned()))
+}
+
+fn rows_path() -> PathBuf {
+    std::env::temp_dir().join(format!("crabtube-{}-rows.tsv", std::process::id()))
+}
+
+/// Deletes this process's rows file.
+pub fn cleanup() {
+    let _ = std::fs::remove_file(rows_path());
+}
+
+/// Entry point for `crabtube __preview <kind> <row>`. Returns the exit code.
+pub fn run(args: &[String]) -> i32 {
+    let (Some(kind), Some(idx)) = (args.first(), args.get(1).and_then(|s| s.parse::<usize>().ok())) else {
+        return 2;
+    };
+    let rows = std::env::var(ROWS_ENV)
+        .ok()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .unwrap_or_default();
+    let Some(row) = find_row(&rows, idx) else {
+        return 0;
+    };
+    let f: Vec<&str> = row.split('\t').collect();
+    let field = |i: usize| f.get(i).copied().unwrap_or("");
+    let size = |var: &str, default: usize| {
+        std::env::var(var)
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(default)
+    };
+    let (w, h) = (size("FZF_PREVIEW_COLUMNS", 80), size("FZF_PREVIEW_LINES", 24));
+
+    match kind.as_str() {
+        "search" => {
+            draw_thumbnail(Path::new(field(2)), w, h.saturating_sub(5));
+            println!();
+            println!("{}", field(1));
+            println!("{}", field(4));
+            let meta: Vec<&str> = [field(3), field(5), field(6)]
+                .into_iter()
+                .filter(|s| !s.is_empty())
+                .collect();
+            println!("{}", meta.join(" · "));
+        }
+        "download" => {
+            let name = field(1);
+            if let Ok(dir) = std::env::var(DIR_ENV) {
+                draw_thumbnail(&thumbnail_for(Path::new(&dir), name), w, h.saturating_sub(3));
+            }
+            println!();
+            println!("{name}");
+        }
+        _ => return 2,
+    }
+    0
+}
+
+/// The row whose first column is idx.
+fn find_row(rows: &str, idx: usize) -> Option<&str> {
+    rows.lines()
+        .find(|l| l.split('\t').next().and_then(|n| n.parse().ok()) == Some(idx))
+}
+
+/// The thumbnail yt-dlp saves next to a download: same stem, .jpg.
+fn thumbnail_for(dir: &Path, file: &str) -> PathBuf {
+    dir.join(Path::new(file).with_extension("jpg"))
+}
+
+fn draw_thumbnail(path: &Path, w: usize, h: usize) {
+    if h == 0 || !std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() > 0) {
+        return;
+    }
+    let _ = Command::new("chafa")
+        .arg("--align=left,top")
+        .arg(format!("--size={w}x{h}"))
+        .arg(path)
+        .stderr(Stdio::null())
+        .status();
 }
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
-    fn placeholders_follow_script() {
-        assert!(super::search_cmd().ends_with("' sh {3} {2} {5} {4} {7} {6}"));
-        assert!(super::downloads_cmd().ends_with("' sh {}"));
+    fn command_passes_only_the_index() {
+        assert!(command(Kind::Search).ends_with(" __preview search {1}"));
+        assert!(command(Kind::Download).ends_with(" __preview download {1}"));
+    }
+
+    #[test]
+    fn finds_rows_by_index() {
+        let rows = "0\ta\n1\tb\tc\n";
+        assert_eq!(find_row(rows, 1), Some("1\tb\tc"));
+        assert_eq!(find_row(rows, 7), None);
+    }
+
+    #[test]
+    fn thumbnail_next_to_download() {
+        assert_eq!(
+            thumbnail_for(Path::new("d"), "My_Video.mp4"),
+            Path::new("d").join("My_Video.jpg")
+        );
     }
 }

@@ -3,7 +3,7 @@
 use crate::config::{self, Settings, expand_path};
 use crate::error::{AppError, Result};
 use crate::fzf::{self, FzfOpts, clean_field, start_at};
-use crate::preview;
+use crate::preview::{self, Kind};
 use crate::scrape::{self, Video};
 use crate::term::{self, notify, show_error};
 use crate::theme::{self, style};
@@ -99,7 +99,7 @@ impl App {
                 "--layout=reverse".into(),
                 "--no-info".into(),
                 "--prompt=> ".into(),
-                format!("--preview={}", preview::search_cmd()),
+                format!("--preview={}", preview::command(Kind::Search)),
                 "--preview-window=left,50%,wrap,border-right".into(),
                 format!("--query={filter}"),
             ];
@@ -107,12 +107,13 @@ impl App {
             if cursor > 0 && cursor < videos.len() {
                 args.push(start_at(cursor));
             }
+            let rows = video_rows(videos);
             let res = fzf::run(FzfOpts {
-                input: video_rows(videos),
+                env: vec![preview::rows_file(&rows)?],
+                input: rows,
                 args,
                 expect: vec!["tab"],
                 print_query: true,
-                ..Default::default()
             })?;
             filter = res.query;
 
@@ -163,14 +164,24 @@ impl App {
                 notify(&style::muted("No downloaded videos found."));
                 return Ok(());
             }
+            let rows: String = files
+                .iter()
+                .enumerate()
+                .map(|(i, f)| format!("{i}\t{f}\n"))
+                .collect();
             let res = fzf::run(FzfOpts {
-                input: files.join("\n"),
-                env: vec![("CRABTUBE_DIR".into(), dir.to_string_lossy().into_owned())],
+                env: vec![
+                    preview::rows_file(&rows)?,
+                    (preview::DIR_ENV.into(), dir.to_string_lossy().into_owned()),
+                ],
+                input: rows,
                 args: [
+                    "--delimiter=\t".to_string(),
+                    "--with-nth=2".into(),
                     "--layout=reverse".into(),
                     "--no-info".into(),
                     "--prompt=> ".into(),
-                    format!("--preview={}", preview::downloads_cmd()),
+                    format!("--preview={}", preview::command(Kind::Download)),
                     "--preview-window=left,50%,wrap,border-right".into(),
                 ]
                 .into_iter()
@@ -178,8 +189,10 @@ impl App {
                 .collect(),
                 ..Default::default()
             })?;
-            let Some(file) = res.items.first() else { continue };
-            match self.play_file(&dir.join(file)) {
+            let Some(i) = res.items.first().and_then(|row| row_index(row, files.len())) else {
+                continue;
+            };
+            match self.play_file(&dir.join(&files[i])) {
                 Ok(()) => {}
                 Err(AppError::Quit) => return Err(AppError::Quit),
                 Err(e) => show_error(&e),
