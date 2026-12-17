@@ -8,7 +8,7 @@ listen to and download videos. It's a Rust port of
 
 It scrapes YouTube's search page for results, so you don't need an API key.
 The UI is built on [fzf](https://github.com/junegunn/fzf), with thumbnail
-previews drawn by [chafa](https://hpjansson.org/chafa/). Playback goes through
+previews drawn right in the terminal. Playback goes through
 [mpv](https://mpv.io/) and downloads through [yt-dlp](https://github.com/yt-dlp/yt-dlp).
 
 ## Features
@@ -24,10 +24,16 @@ previews drawn by [chafa](https://hpjansson.org/chafa/). Playback goes through
 | Tool    | Needed for                                    |
 |---------|-----------------------------------------------|
 | fzf     | menus and lists (required)                    |
-| chafa   | thumbnail previews (required)                 |
 | mpv     | playback                                      |
 | yt-dlp  | downloads, and mpv's YouTube streaming        |
 | ffmpeg  | optional: merges video and audio on download  |
+| chafa   | optional: slightly sharper thumbnails         |
+
+If a tool is missing, CrabTube says so and shows the command to install it.
+
+Thumbnails are drawn by CrabTube itself, so you don't need anything extra. If
+[chafa](https://hpjansson.org/chafa/) is installed it's used instead, for a
+little more detail.
 
 Any fzf from 0.44 on works. Version 0.46 or later also redraws previews when
 the terminal is resized.
@@ -53,9 +59,7 @@ scoop bucket add extras   # mpv lives here
 scoop install fzf yt-dlp ffmpeg extras/mpv
 ```
 
-and get chafa from its [download page](https://hpjansson.org/chafa/download/)
-(add the folder holding `chafa.exe` to your `PATH`). Then put `crabtube.exe`
-anywhere on your `PATH`, or run it from where it is.
+Then put `crabtube.exe` anywhere on your `PATH`, or run it from where it is.
 
 Use **Windows Terminal**, the default on Windows 11. The old console window
 works, but it draws thumbnails poorly.
@@ -113,6 +117,8 @@ theme under *Settings* writes the config file.
   `sh` scripts, and the terminal is driven through the OS APIs instead of
   `stty`.
 - Thumbnails download on a fixed pool of 8 threads instead of one per video.
+- chafa is optional: thumbnails are drawn in 24-bit colour by a built-in
+  renderer, or in 256 colours on terminals without 24-bit support.
 
 ## License
 

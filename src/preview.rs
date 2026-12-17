@@ -126,16 +126,28 @@ fn thumbnail_for(dir: &Path, file: &str) -> PathBuf {
     dir.join(Path::new(file).with_extension("jpg"))
 }
 
+/// Draws the thumbnail with chafa when it is installed (it is a little
+/// sharper), otherwise with the built-in renderer.
 fn draw_thumbnail(path: &Path, w: usize, h: usize) {
     if h == 0 || !std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() > 0) {
         return;
     }
-    let _ = Command::new("chafa")
-        .arg("--align=left,top")
-        .arg(format!("--size={w}x{h}"))
-        .arg(path)
-        .stderr(Stdio::null())
-        .status();
+    if crate::term::on_path("chafa") {
+        let drawn = Command::new("chafa")
+            .arg("--align=left,top")
+            .arg(format!("--size={w}x{h}"))
+            .arg(path)
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        if drawn {
+            return;
+        }
+    }
+    if let Some(art) = crate::thumb::render(path, w, h) {
+        use std::io::Write;
+        let _ = std::io::stdout().lock().write_all(art.as_bytes());
+    }
 }
 
 #[cfg(test)]

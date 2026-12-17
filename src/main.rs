@@ -9,6 +9,7 @@ mod preview;
 mod scrape;
 mod term;
 mod theme;
+mod thumb;
 
 use clap::Parser;
 use config::Settings;
@@ -73,7 +74,7 @@ fn resolve(cli: Cli) -> Result<Settings, String> {
 fn run() -> Result<(), String> {
     term::init_console();
     let mut settings = resolve(Cli::parse())?;
-    term::require_tools(&["fzf", "chafa"]).map_err(|e| format!("{e} (both are required)"))?;
+    term::require_tools(&["fzf"])?;
     if !theme::apply(&settings.theme) {
         settings.theme = theme::current().name.to_string();
     }

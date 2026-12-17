@@ -201,17 +201,56 @@ pub fn show_error(err: &AppError) {
     pause(&style::danger(&format!("Error: {err}")));
 }
 
-/// Fails with a readable message if any of the programs is not on PATH.
+/// Fails with a readable message, including how to install them, if any of
+/// the programs is not on PATH.
 pub fn require_tools(names: &[&str]) -> Result<(), String> {
     let missing: Vec<&str> = names.iter().copied().filter(|n| !on_path(n)).collect();
     if missing.is_empty() {
         Ok(())
     } else {
-        Err(format!("{} not found on PATH", missing.join(", ")))
+        Err(format!(
+            "{} not found on PATH.\n  {}",
+            missing.join(", "),
+            install_hint(&missing)
+        ))
     }
 }
 
-fn on_path(name: &str) -> bool {
+/// The install command for the missing tools on this OS.
+fn install_hint(missing: &[&str]) -> String {
+    if cfg!(windows) {
+        // mpv is in Scoop's "extras" bucket; the rest are in the main one.
+        let pkgs: Vec<String> = missing
+            .iter()
+            .map(|&t| {
+                if t == "mpv" {
+                    "extras/mpv".into()
+                } else {
+                    t.to_string()
+                }
+            })
+            .collect();
+        let extras = if missing.contains(&"mpv") {
+            "scoop bucket add extras; "
+        } else {
+            ""
+        };
+        format!(
+            "Install with Scoop (https://scoop.sh): {extras}scoop install {}",
+            pkgs.join(" ")
+        )
+    } else if cfg!(target_os = "macos") {
+        format!("Install with Homebrew: brew install {}", missing.join(" "))
+    } else {
+        format!(
+            "Install with your package manager, e.g.: sudo apt install {}",
+            missing.join(" ")
+        )
+    }
+}
+
+/// Whether `name` is an executable found on PATH.
+pub fn on_path(name: &str) -> bool {
     let Some(path) = std::env::var_os("PATH") else {
         return false;
     };
@@ -242,5 +281,14 @@ mod tests {
         let shell = if cfg!(windows) { "cmd" } else { "sh" };
         assert!(super::require_tools(&[shell]).is_ok());
         assert!(super::require_tools(&["definitely-not-a-real-tool-xyz"]).is_err());
+    }
+
+    #[test]
+    fn hints_name_the_tools() {
+        let h = super::install_hint(&["fzf", "mpv"]);
+        assert!(h.contains("fzf"));
+        if cfg!(windows) {
+            assert!(h.contains("scoop bucket add extras; scoop install fzf extras/mpv"));
+        }
     }
 }

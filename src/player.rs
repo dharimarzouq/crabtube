@@ -59,7 +59,7 @@ impl<'a> NowPlaying<'a> {
 /// Shows the playback screen and runs mpv attached to the terminal, so mpv's
 /// own keys (q, space, arrows) work. Returns once mpv exits.
 pub fn play_mpv(np: NowPlaying, args: &[String]) -> Result<()> {
-    require_tools(&["mpv"]).map_err(|e| format!("{e} (install mpv to play media)"))?;
+    require_tools(&["mpv"])?;
     let _screen = term::enter_screen();
 
     print!("\n\n");
