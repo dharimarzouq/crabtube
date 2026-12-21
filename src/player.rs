@@ -1,6 +1,7 @@
 //! Playback through mpv and downloads through yt-dlp.
 
 use crate::app::App;
+use crate::audioui::{self, AudioUi};
 use crate::config::{expand_path, validate_quality};
 use crate::error::Result;
 use crate::media::{Source, Video};
@@ -43,6 +44,8 @@ pub struct NowPlaying<'a> {
     pub channel: &'a str,
     pub duration: &'a str,
     pub published: &'a str,
+    /// Show the key help (audio playback with the seek and volume bars).
+    pub controls: bool,
 }
 
 impl<'a> NowPlaying<'a> {
@@ -53,6 +56,7 @@ impl<'a> NowPlaying<'a> {
             channel: &v.author,
             duration: &v.duration,
             published: &v.published,
+            controls: false,
         }
     }
 }
@@ -77,6 +81,9 @@ pub fn play_mpv(np: NowPlaying, args: &[String]) -> Result<()> {
         if !v.is_empty() {
             println!("   {}{}", style::muted(k), style::text(v));
         }
+    }
+    if np.controls {
+        println!("   {}", style::muted(audioui::CONTROLS));
     }
     println!();
 
@@ -194,8 +201,12 @@ impl App {
         };
         let mut args = ["--no-video".to_string(), format!("--ytdl-format={format}")].to_vec();
         let _skipper = self.sponsorblock(v, &mut args);
+        let ui = AudioUi::new();
+        args.extend(ui.as_ref().map(AudioUi::mpv_arg));
         args.push(v.url.clone());
-        play_mpv(NowPlaying::for_video("Playing audio", v), &args)
+        let mut np = NowPlaying::for_video("Playing audio", v);
+        np.controls = ui.is_some();
+        play_mpv(np, &args)
     }
 
     pub fn play_file(&self, path: &Path) -> Result<()> {
@@ -203,12 +214,19 @@ impl App {
         if self.settings.fullscreen {
             args.push("--fs".to_string());
         }
+        let ui = if audioui::is_audio_file(path) {
+            AudioUi::new()
+        } else {
+            None
+        };
+        args.extend(ui.as_ref().map(AudioUi::mpv_arg));
         args.push(path.to_string_lossy().into_owned());
         let name = path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
         play_mpv(
             NowPlaying {
                 label: "Playing",
                 title: &name,
+                controls: ui.is_some(),
                 ..Default::default()
             },
             &args,

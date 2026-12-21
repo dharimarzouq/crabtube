@@ -1,6 +1,7 @@
 //! CrabTube: a simple terminal YouTube client. A Rust port of GopherTube.
 
 mod app;
+mod audioui;
 mod config;
 mod error;
 mod fzf;

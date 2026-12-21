@@ -15,7 +15,8 @@ previews drawn right in the terminal. Playback goes through
 
 - YouTube search with thumbnail previews (no API key)
 - Twitch search: find live streams by game, title or streamer name (no login)
-- Watch with mpv, or listen to the audio only
+- Watch with mpv, or listen to the audio only, with a seek bar and a volume bar
+  (arrows seek, `+` and `-` change the volume, `m` mutes, space pauses)
 - Download with quality selection (yt-dlp)
 - Skips sponsor reads and subscribe reminders with
   [SponsorBlock](https://sponsor.ajay.app), both when watching and in downloads
