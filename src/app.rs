@@ -225,8 +225,19 @@ impl App {
             let sb = if self.settings.sponsorblock { "on" } else { "off" };
             let theme_item = format!("Theme: {}", theme::current().name);
             let sb_item = format!("SponsorBlock: {sb}");
-            let choice = fzf::pick("Settings", &[theme_item.as_str(), sb_item.as_str()], &current)?;
-            if choice.starts_with("Theme") {
+            let q_item = format!("Quality: {}", self.settings.quality);
+            let items = [theme_item.as_str(), q_item.as_str(), sb_item.as_str()];
+            let choice = fzf::pick("Settings", &items, &current)?;
+            if choice.starts_with("Quality") {
+                let choices = quality_choices(&self.settings.quality);
+                let choices: Vec<&str> = choices.iter().map(String::as_str).collect();
+                let q = match fzf::pick("Quality", &choices, &self.settings.quality) {
+                    Err(AppError::Back) => continue, // Esc: back to Settings
+                    other => other?,
+                };
+                self.settings.quality = config::validate_quality(&q)?;
+                current = format!("Quality: {}", self.settings.quality);
+            } else if choice.starts_with("Theme") {
                 let name = match fzf::pick("Theme", &theme::names(), theme::current().name) {
                     Err(AppError::Back) => continue, // Esc: back to Settings
                     other => other?,
@@ -244,6 +255,18 @@ impl App {
             config::save(&self.settings).map_err(|e| format!("setting applied but not saved: {e}"))?;
         }
     }
+}
+
+/// The qualities offered in Settings, plus a custom one set in the config
+/// file or with -q (900p, say) so it can still be seen and kept.
+fn quality_choices(current: &str) -> Vec<String> {
+    let mut v: Vec<String> = ["2160p", "1440p", "1080p", "720p", "480p", "360p", "Audio"]
+        .map(String::from)
+        .to_vec();
+    if !v.iter().any(|q| q == current) {
+        v.insert(0, current.to_string());
+    }
+    v
 }
 
 /// Runs a search on its own full-screen progress view.
@@ -309,6 +332,13 @@ fn downloaded_files(dir: &Path) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quality_choices_keep_a_custom_value() {
+        assert_eq!(quality_choices("720p").len(), 7);
+        assert_eq!(quality_choices("900p")[0], "900p");
+        assert!(quality_choices("Audio").iter().filter(|q| *q == "Audio").count() == 1);
+    }
 
     #[test]
     fn rows_round_trip_index() {
