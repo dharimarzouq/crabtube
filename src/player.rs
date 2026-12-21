@@ -80,23 +80,67 @@ pub fn play_mpv(np: NowPlaying, args: &[String]) -> Result<()> {
     }
     println!();
 
+    // mpv prints its explanation to a terminal we cannot rely on seeing, so
+    // ask for a log file and read the error lines back if playback fails.
+    let log = std::env::temp_dir().join(format!("crabtube-mpv-{}.log", std::process::id()));
     let out = Command::new("mpv")
         .arg("--msg-level=all=error")
+        .arg(format!("--log-file={}", log.display()))
         .args(args)
         .stdin(Stdio::inherit())
         .stdout(Stdio::inherit())
         .stderr(Stdio::piped())
         .output()
         .map_err(|e| format!("mpv: {e}"))?;
+    let logged = std::fs::read_to_string(&log).unwrap_or_default();
+    let _ = std::fs::remove_file(&log);
     match out.status.code() {
         Some(0) | Some(4) | None => Ok(()), // finished, quit by user, or signal
-        _ => Err(format!(
-            "mpv: {}{}",
-            out.status,
-            tail(&String::from_utf8_lossy(&out.stderr), 6)
-        )
-        .into()),
+        _ => {
+            let reasons = error_lines(&logged, &String::from_utf8_lossy(&out.stderr));
+            Err(format!("mpv: {}{}{}", out.status, tail(&reasons, 6), hint(&reasons)).into())
+        }
     }
+}
+
+/// The error and fatal lines from mpv's log ("[ 1.2][e][ytdl_hook] ..."),
+/// falling back to whatever it wrote on stderr. URLs are cut short.
+fn error_lines(log: &str, stderr: &str) -> String {
+    let mut lines: Vec<String> = log
+        .lines()
+        .filter_map(|l| {
+            let rest = l.split_once("][e][").or_else(|| l.split_once("][f]["))?.1;
+            Some(rest.replacen(']', ":", 1))
+        })
+        .collect();
+    if lines.is_empty() {
+        lines = stderr.lines().map(str::to_string).collect();
+    }
+    lines
+        .iter()
+        .map(|l| match l.char_indices().nth(160) {
+            Some((i, _)) => format!("{}...", &l[..i]),
+            None => l.clone(),
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// A plain-language next step for the failures people actually hit.
+fn hint(reasons: &str) -> String {
+    let r = reasons.to_lowercase();
+    let msg = if r.contains("not a bot") || r.contains("sign in to confirm") {
+        "YouTube is asking this connection to prove it is not a bot. Update yt-dlp (scoop update yt-dlp) and retry, or try again later."
+    } else if r.contains("javascript runtime") || r.contains("js-runtimes") {
+        "yt-dlp needs a JavaScript runtime for YouTube: install one (scoop install deno)."
+    } else if r.contains("youtube-dl failed") || r.contains("yt-dlp") || r.contains("unable to extract") {
+        "yt-dlp could not read this video. Update it (scoop update yt-dlp / pip install -U yt-dlp)."
+    } else if r.contains("failed to recognize file format") || r.contains("no video or audio streams") {
+        "mpv could not get a stream. Check yt-dlp works: yt-dlp -F <url>"
+    } else {
+        return String::new();
+    };
+    format!("\n\n  {msg}")
 }
 
 /// The last n non-empty lines of s, indented under an error.
@@ -238,6 +282,19 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn error_lines_come_from_log() {
+        let log = "[  0.1][v][cplayer] hi\n[  3.3][e][ytdl_hook] ERROR: Sign in to confirm you're not a bot\n[  3.3][f][cplayer] Exiting\n";
+        let r = error_lines(log, "ignored");
+        assert_eq!(
+            r,
+            "ytdl_hook: ERROR: Sign in to confirm you're not a bot\ncplayer: Exiting"
+        );
+        assert!(hint(&r).contains("not a bot"));
+        assert_eq!(error_lines("", "from stderr"), "from stderr");
+        assert!(hint("something else").is_empty());
+    }
 
     #[test]
     fn formats() {
