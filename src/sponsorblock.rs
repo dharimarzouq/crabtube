@@ -73,10 +73,10 @@ pub fn fetch(video_id: &str, categories: &[String]) -> Vec<Segment> {
     let url = format!(
         "{API}/{}?categories={}&actionTypes={}",
         hash_prefix(video_id),
-        crate::scrape::url_encode(&json_array(categories)),
-        crate::scrape::url_encode(r#"["skip"]"#),
+        crate::media::url_encode(&json_array(categories)),
+        crate::media::url_encode(r#"["skip"]"#),
     );
-    let agent = crate::scrape::agent_with_timeout(Duration::from_secs(3));
+    let agent = crate::media::agent_with_timeout(Duration::from_secs(3));
     // 404 means no segments for any video with this prefix.
     let Ok(mut resp) = agent.get(&url).call() else {
         return Vec::new();

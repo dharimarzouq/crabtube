@@ -3,7 +3,7 @@
 use crate::app::App;
 use crate::config::{expand_path, validate_quality};
 use crate::error::Result;
-use crate::scrape::Video;
+use crate::media::{Source, Video};
 use crate::sponsorblock;
 use crate::term::{self, require_tools};
 use crate::theme::style;
@@ -116,9 +116,13 @@ impl App {
         if self.settings.fullscreen {
             args.push("--fs".to_string());
         }
-        let format = quality_format(&self.settings.quality);
+        let mut format = quality_format(&self.settings.quality);
         if format == "bestaudio" {
             args.push("--no-video".into());
+            if v.source != Source::YouTube {
+                // Streams often have no audio-only rendition: take the smallest.
+                format = "bestaudio/worst".into();
+            }
         }
         args.push(format!("--ytdl-format={format}"));
         let _skipper = self.sponsorblock(v, &mut args);
@@ -129,7 +133,8 @@ impl App {
     /// Starts the SponsorBlock lookup when it is on, adding mpv's script
     /// argument. Keep the result alive until mpv exits.
     fn sponsorblock(&self, v: &Video, args: &mut Vec<String>) -> Option<sponsorblock::Skipper> {
-        if !self.settings.sponsorblock {
+        // SponsorBlock only knows YouTube videos.
+        if !self.settings.sponsorblock || v.source != Source::YouTube {
             return None;
         }
         let skipper = sponsorblock::start(&v.id, &self.settings.sponsorblock_categories)?;
@@ -138,9 +143,12 @@ impl App {
     }
 
     pub fn listen(&self, v: &Video) -> Result<()> {
-        let mut args = ["--no-video", "--ytdl-format=bestaudio[ext=m4a]/bestaudio"]
-            .map(String::from)
-            .to_vec();
+        let format = if v.source == Source::YouTube {
+            "bestaudio[ext=m4a]/bestaudio"
+        } else {
+            "bestaudio/worst"
+        };
+        let mut args = ["--no-video".to_string(), format!("--ytdl-format={format}")].to_vec();
         let _skipper = self.sponsorblock(v, &mut args);
         args.push(v.url.clone());
         play_mpv(NowPlaying::for_video("Playing audio", v), &args)
@@ -165,6 +173,9 @@ impl App {
 
     /// Saves v with yt-dlp, progress printed on the normal screen.
     pub fn download(&self, v: &Video, quality: &str) -> Result<()> {
+        if v.live {
+            return Err("live streams can't be downloaded".into());
+        }
         require_tools(&["yt-dlp"])?;
         let dir = expand_path(&self.settings.downloads_path);
         std::fs::create_dir_all(&dir)?;

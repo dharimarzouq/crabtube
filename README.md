@@ -2,8 +2,8 @@
 
 [![CI](https://github.com/dharimarzouq/crabtube/actions/workflows/ci.yml/badge.svg)](https://github.com/dharimarzouq/crabtube/actions/workflows/ci.yml)
 
-A simple terminal YouTube client for Linux, macOS and Windows: search, watch,
-listen to and download videos. It's a Rust port of
+A simple terminal client for Linux, macOS and Windows: search YouTube and
+Twitch, then watch, listen to or download what you find. It's a Rust port of
 [GopherTube](https://github.com/KrishnaSSH/GopherTube) by KrishnaSSH.
 
 It scrapes YouTube's search page for results, so you don't need an API key.
@@ -14,6 +14,7 @@ previews drawn right in the terminal. Playback goes through
 ## Features
 
 - YouTube search with thumbnail previews (no API key)
+- Twitch search: find live streams by game, title or streamer name (no login)
 - Watch with mpv, or listen to the audio only
 - Download with quality selection (yt-dlp)
 - Skips sponsor reads and subscribe reminders with
@@ -122,6 +123,19 @@ theme or SponsorBlock under *Settings* writes the config file.
 | `sponsorblock`   | `--sponsorblock[=bool]` | `true`                 |
 | `sponsorblock_categories` | `--sponsorblock-categories` | `["sponsor", "selfpromo", "interaction"]` |
 
+### Twitch
+
+Pick **Search Twitch**, then type a game, a title or a streamer's name. You get
+the live streams that match, with viewer counts and a preview of each stream.
+A channel whose name matches what you typed is listed first. You can watch a
+stream, or listen to just its audio. Past broadcasts and offline channels
+aren't shown, and live streams can't be downloaded.
+
+This uses the same web API twitch.tv's own pages use, with no login and no API
+key. It isn't an official, documented interface, so Twitch can change it at any
+time. If Twitch asks for a bot check, CrabTube says so and you can try again
+later. SponsorBlock only applies to YouTube.
+
 ### SponsorBlock
 
 While a video plays, CrabTube looks up its segments in
@@ -157,6 +171,7 @@ categories, set `sponsorblock_categories` to any of: `sponsor`, `selfpromo`,
   `sh` scripts, and the terminal is driven through the OS APIs instead of
   `stty`.
 - Thumbnails download on a fixed pool of 8 threads instead of one per video.
+- Twitch live-stream search, next to YouTube's.
 - chafa is optional: thumbnails are drawn in 24-bit colour by a built-in
   renderer, or in 256 colours on terminals without 24-bit support.
 

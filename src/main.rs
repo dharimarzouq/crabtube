@@ -4,6 +4,7 @@ mod app;
 mod config;
 mod error;
 mod fzf;
+mod media;
 mod player;
 mod preview;
 mod scrape;
@@ -11,6 +12,7 @@ mod sponsorblock;
 mod term;
 mod theme;
 mod thumb;
+mod twitch;
 
 use clap::Parser;
 use config::Settings;

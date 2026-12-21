@@ -53,7 +53,10 @@ pub fn run(o: FzfOpts) -> Result<FzfResult> {
         .envs(o.env)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
+        // fzf may draw its interface on stderr (older versions do whenever
+        // stdout is not a terminal), so stderr must stay connected to the
+        // terminal. Capturing it would hide the whole UI.
+        .stderr(Stdio::inherit())
         .spawn()
         .map_err(|e| format!("fzf: {e}"))?;
 
@@ -71,12 +74,8 @@ pub fn run(o: FzfOpts) -> Result<FzfResult> {
         Some(0) | Some(1) => {}                  // 1 = no match: output is still valid
         Some(130) => return Err(AppError::Back), // Esc
         _ => {
-            let msg = String::from_utf8_lossy(&output.stderr).trim().to_string();
-            let msg = if msg.is_empty() {
-                output.status.to_string()
-            } else {
-                msg
-            };
+            // Anything fzf complained about was printed to the terminal already.
+            let msg = output.status.to_string();
             return Err(format!("fzf: {msg}").into());
         }
     }

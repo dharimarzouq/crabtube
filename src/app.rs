@@ -1,10 +1,10 @@
-//! The screens: main menu, YouTube search, downloads and settings.
+//! The screens: main menu, search (YouTube, Twitch), downloads and settings.
 
 use crate::config::{self, Settings, expand_path};
 use crate::error::{AppError, Result};
 use crate::fzf::{self, FzfOpts, clean_field, start_at};
+use crate::media::{Source, Video};
 use crate::preview::{self, Kind};
-use crate::scrape::{self, Video};
 use crate::term::{self, notify, show_error};
 use crate::theme::{self, style};
 use std::fmt::Write;
@@ -21,7 +21,13 @@ impl App {
     /// quits. A screen returning Ok or Back goes back to the menu, Quit leaves
     /// the program, and any other error is shown without ending the session.
     pub fn run(&mut self) -> Result<()> {
-        let menu = ["Search YouTube", "Search Downloads", "Settings", "Quit"];
+        let menu = [
+            "Search YouTube",
+            "Search Twitch",
+            "Search Downloads",
+            "Settings",
+            "Quit",
+        ];
         loop {
             let choice = match fzf::pick("Select mode", &menu, "") {
                 Ok(c) => c,
@@ -29,7 +35,8 @@ impl App {
                 Err(e) => return Err(e),
             };
             let result = match choice.as_str() {
-                "Search YouTube" => self.youtube_screen(),
+                "Search YouTube" => self.search_screen(Source::YouTube),
+                "Search Twitch" => self.search_screen(Source::Twitch),
                 "Search Downloads" => self.downloads_screen(),
                 "Settings" => self.settings_screen(),
                 _ => return Ok(()),
@@ -42,19 +49,19 @@ impl App {
         }
     }
 
-    fn youtube_screen(&mut self) -> Result<()> {
+    fn search_screen(&mut self, source: Source) -> Result<()> {
         let mut query = String::new();
         let mut videos: Vec<Video> = Vec::new();
         let mut cursor = 0;
 
         loop {
             if videos.is_empty() {
-                let q = fzf::prompt_query("Search YouTube", &query)?;
+                let q = fzf::prompt_query(&format!("Search {}", source.name()), &query)?;
                 if q.is_empty() {
                     continue;
                 }
                 query = q;
-                match search_videos(&query, self.settings.search_limit) {
+                match search_videos(source, &query, self.settings.search_limit) {
                     Ok(found) if !found.is_empty() => {
                         videos = found;
                         cursor = 0;
@@ -70,7 +77,7 @@ impl App {
                 }
             }
 
-            let idx = match self.pick_video(&query, &mut videos, cursor) {
+            let idx = match self.pick_video(source, &query, &mut videos, cursor) {
                 Ok(i) => i,
                 Err(AppError::Back) => {
                     videos.clear(); // back to the query prompt, prefilled
@@ -90,7 +97,13 @@ impl App {
 
     /// Lists videos with a thumbnail preview. Tab loads more results, which
     /// extends `videos` in place. Returns the chosen index.
-    fn pick_video(&self, query: &str, videos: &mut Vec<Video>, mut cursor: usize) -> Result<usize> {
+    fn pick_video(
+        &self,
+        source: Source,
+        query: &str,
+        videos: &mut Vec<Video>,
+        mut cursor: usize,
+    ) -> Result<usize> {
         let mut filter = String::new();
         loop {
             let mut args = vec![
@@ -129,7 +142,7 @@ impl App {
                 return Ok(picked);
             }
 
-            match search_videos(query, videos.len() + self.settings.search_limit) {
+            match search_videos(source, query, videos.len() + self.settings.search_limit) {
                 Err(e) => notify(&style::danger(&format!("Could not load more: {e}"))),
                 Ok(more) if more.len() <= videos.len() => notify(&style::muted("No more results.")),
                 Ok(more) => {
@@ -142,7 +155,12 @@ impl App {
 
     /// Asks what to do with v and does it.
     fn video_actions(&self, v: &Video) -> Result<()> {
-        match fzf::pick("Action", &["Watch", "Download", "Listen"], "")?.as_str() {
+        let actions: &[&str] = if v.live {
+            &["Watch", "Listen"]
+        } else {
+            &["Watch", "Download", "Listen"]
+        };
+        match fzf::pick("Action", actions, "")?.as_str() {
             "Download" => {
                 let q = fzf::pick(
                     "Quality",
@@ -229,10 +247,10 @@ impl App {
 }
 
 /// Runs a search on its own full-screen progress view.
-fn search_videos(query: &str, limit: usize) -> Result<Vec<Video>> {
+fn search_videos(source: Source, query: &str, limit: usize) -> Result<Vec<Video>> {
     let _screen = term::enter_screen();
     let _quiet = term::quiet_input();
-    scrape::search_youtube(query, limit, &|cur, total| {
+    source.search(query, limit, &|cur, total| {
         term::print_progress("Searching", cur, total)
     })
 }
