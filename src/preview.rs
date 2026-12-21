@@ -88,7 +88,12 @@ pub fn run(args: &[String]) -> i32 {
             .and_then(|v| v.parse().ok())
             .unwrap_or(default)
     };
-    let (w, h) = (size("FZF_PREVIEW_COLUMNS", 80), size("FZF_PREVIEW_LINES", 24));
+    // fzf's reported width includes the pane's border column, so a row drawn
+    // that wide wraps onto a second line. Stay one column inside it.
+    let (w, h) = (
+        size("FZF_PREVIEW_COLUMNS", 80).saturating_sub(1).max(1),
+        size("FZF_PREVIEW_LINES", 24),
+    );
 
     match kind.as_str() {
         "search" => {
