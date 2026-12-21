@@ -1,3 +1,4 @@
+# Pushing a new `version` below to main publishes a release (see README).
 [package]
 name = "crabtube"
 version = "0.3.1"

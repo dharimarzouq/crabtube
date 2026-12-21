@@ -1,6 +1,9 @@
 name: Release
 
-# Publishes a GitHub release with binaries, in either of two ways:
+# Publishes a GitHub release with binaries, in any of three ways:
+#  - Automatically: pushing to main with a new version in Cargo.toml releases
+#    it as v<version>. If that release already exists, nothing happens, so
+#    other Cargo.toml edits (dependencies, say) are harmless.
 #  - Actions tab -> Release -> "Run workflow": releases the version in
 #    Cargo.toml (e.g. 0.1.0 becomes tag v0.1.0), tagging the chosen branch.
 #  - Pushing a tag such as v0.2.0.
@@ -8,12 +11,45 @@ on:
   workflow_dispatch:
   push:
     tags: ['v*']
+    branches: [main]
+    paths: [Cargo.toml]
 
 permissions:
   contents: write
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      skip: ${{ steps.plan.outputs.skip }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            tag="$GITHUB_REF_NAME"
+          else
+            tag="v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          fi
+          skip=false
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" != tag ]; then
+              echo "Release $tag already exists; nothing to do."
+              skip=true
+            else
+              echo "::error::Release $tag already exists. Bump the version in Cargo.toml first."
+              exit 1
+            fi
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "skip=$skip" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: plan
+    if: needs.plan.outputs.skip != 'true'
     name: build (${{ matrix.name }})
     strategy:
       matrix:
@@ -40,18 +76,10 @@ jobs:
           path: crabtube-${{ matrix.name }}.${{ matrix.ext }}
 
   release:
-    needs: build
+    needs: [plan, build]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Work out the tag
-        run: |
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
-            tag="$GITHUB_REF_NAME"
-          else
-            tag="v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
-          fi
-          echo "TAG=$tag" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -59,10 +87,7 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}
         run: |
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "::error::Release $TAG already exists. Bump the version in Cargo.toml first."
-            exit 1
-          fi
           gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "CrabTube $TAG" --generate-notes

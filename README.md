@@ -177,10 +177,11 @@ categories, set `sponsorblock_categories` to any of: `sponsor`, `selfpromo`,
 
 ## Releasing
 
-Bump `version` in `Cargo.toml`, push to `main`, then open **Actions →
-Release → Run workflow**. It builds Windows, Linux and macOS binaries and
-publishes them as release `v<version>`, which is what the Windows installer
-downloads. Pushing a `v*` tag does the same.
+Bump `version` in `Cargo.toml` and push to `main`. The Release workflow
+notices the new version, builds Windows, Linux and macOS binaries and publishes
+them as release `v<version>`, which is what the Windows installer downloads.
+If that release already exists it does nothing. You can also start it by hand
+(**Actions → Release → Run workflow**) or by pushing a `v*` tag.
 
 ## License
 
