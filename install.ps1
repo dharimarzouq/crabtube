@@ -8,11 +8,13 @@
         irm https://raw.githubusercontent.com/dharimarzouq/crabtube/main/install.ps1 | iex
 
     It installs Scoop (https://scoop.sh) if you don't have it, uses it to
-    install whichever of fzf, yt-dlp, ffmpeg and mpv are missing, then puts
-    the latest crabtube.exe in %LOCALAPPDATA%\Programs\crabtube and adds that
-    folder to your user PATH. Nothing needs administrator rights.
+    install whichever of fzf, yt-dlp, deno, ffmpeg and mpv are missing, then
+    puts the latest crabtube.exe in %LOCALAPPDATA%\Programs\crabtube and adds
+    that folder to your user PATH. Nothing needs administrator rights.
 
-    Run it again at any time to update CrabTube.
+    Run it again at any time to update CrabTube, along with yt-dlp, deno and
+    mpv if Scoop installed them. YouTube changes often, and old versions of
+    those stop playing videos.
 
     For testing, set $env:CRABTUBE_ZIP to a local path or URL of a release
     zip to install that instead of the latest release.
@@ -95,9 +97,11 @@
         if (-not (Have 'scoop')) { throw 'Scoop did not install. See the messages above.' }
     }
 
-    # 2. Tools: only the missing ones
+    # 2. Tools: install the missing ones, update the ones YouTube breaks.
+    # yt-dlp needs deno, a JavaScript runtime, to get working YouTube links.
+    $toUpdate = @('yt-dlp', 'deno', 'mpv' | Where-Object { Test-Path (Join-Path $scoopRoot "apps\$_\current") })
     $tools = @()
-    foreach ($tool in 'fzf', 'yt-dlp', 'ffmpeg') {
+    foreach ($tool in 'fzf', 'yt-dlp', 'deno', 'ffmpeg') {
         if (-not (Have $tool)) { $tools += $tool }
     }
     if (-not (Have 'mpv')) {
@@ -117,9 +121,19 @@
         scoop install @tools
         Update-SessionPath
     } else {
-        Step 'fzf, yt-dlp, ffmpeg and mpv are already installed'
+        Step 'fzf, yt-dlp, deno, ffmpeg and mpv are already installed'
     }
-    $stillMissing = @('fzf', 'yt-dlp', 'ffmpeg', 'mpv') | Where-Object { -not (Have $_) }
+    # Scoop needs git to fetch the list of new versions.
+    if ($toUpdate -and (Have 'git')) {
+        Step "Updating $($toUpdate -join ', ')"
+        try {
+            scoop update
+            scoop update @toUpdate
+        } catch {
+            Write-Warning "Could not update them: $($_.Exception.Message)"
+        }
+    }
+    $stillMissing = @('fzf', 'yt-dlp', 'deno', 'ffmpeg', 'mpv') | Where-Object { -not (Have $_) }
     if ($stillMissing) {
         Write-Warning "Still missing: $($stillMissing -join ', '). Try: scoop install $($stillMissing -join ' ')"
     }

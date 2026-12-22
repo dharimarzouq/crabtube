@@ -134,7 +134,13 @@ fn run_mpv(args: &[String], status_line: bool) -> Result<Option<i32>> {
         code @ (Some(0 | 4 | EXIT_STOP | EXIT_NEXT) | None) => Ok(code),
         _ => {
             let reasons = error_lines(&logged, &String::from_utf8_lossy(&out.stderr));
-            Err(format!("mpv: {}{}{}", out.status, tail(&reasons, 6), hint(&reasons)).into())
+            Err(format!(
+                "mpv: {}{}{}",
+                out.status,
+                tail(&reasons, 6),
+                hint(&reasons, term::on_path("deno"))
+            )
+            .into())
         }
     }
 }
@@ -180,12 +186,18 @@ fn error_lines(log: &str, stderr: &str) -> String {
 }
 
 /// A plain-language next step for the failures people actually hit.
-fn hint(reasons: &str) -> String {
+/// `have_deno`: whether yt-dlp's default JavaScript runtime is installed.
+/// Without it YouTube's links often don't work.
+fn hint(reasons: &str, have_deno: bool) -> String {
     let r = reasons.to_lowercase();
     let msg = if r.contains("not a bot") || r.contains("sign in to confirm") {
         "YouTube is asking this connection to prove it is not a bot. Update yt-dlp (scoop update yt-dlp) and retry, or try again later."
     } else if r.contains("javascript runtime") || r.contains("js-runtimes") {
         "yt-dlp needs a JavaScript runtime for YouTube: install one (scoop install deno)."
+    } else if r.contains("http error 403") && !have_deno {
+        "YouTube refused the stream. yt-dlp needs Deno to get working links: install it (scoop install deno, or see deno.com) and retry."
+    } else if r.contains("http error 403") {
+        "The site refused the stream. This is usually an outdated yt-dlp or mpv: update both (scoop update; scoop update yt-dlp mpv) and retry."
     } else if r.contains("youtube-dl failed") || r.contains("yt-dlp") || r.contains("unable to extract") {
         "yt-dlp could not read this video. Update it (scoop update yt-dlp / pip install -U yt-dlp)."
     } else if r.contains("failed to recognize file format") || r.contains("no video or audio streams") {
@@ -360,9 +372,12 @@ mod tests {
             r,
             "ytdl_hook: ERROR: Sign in to confirm you're not a bot\ncplayer: Exiting"
         );
-        assert!(hint(&r).contains("not a bot"));
+        assert!(hint(&r, true).contains("not a bot"));
         assert_eq!(error_lines("", "from stderr"), "from stderr");
-        assert!(hint("something else").is_empty());
+        assert!(hint("something else", false).is_empty());
+        let refused = "curl: HTTP error 403\ntimeline: failed to load segment";
+        assert!(hint(refused, false).contains("install deno"));
+        assert!(hint(refused, true).contains("scoop update yt-dlp mpv"));
     }
 
     #[test]
