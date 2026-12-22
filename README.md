@@ -6,7 +6,7 @@ Search YouTube and Twitch from your terminal, then watch, listen to or download
 what you find. Runs on Windows, Linux and macOS, with no account and no API key.
 
 <p align="center">
-  <img src="docs/images/home.png" width="720" alt="CrabTube's home screen: a pixel crab beside the CrabTube logo, a quote from Julius Caesar, and a menu with YouTube, Twitch, Downloads, Settings and Quit">
+  <img src="docs/images/home.png" width="720" alt="CrabTube's home screen: a pixel crab beside the CrabTube logo, a quote from Julius Caesar, and a menu with YouTube, Twitch, History, Downloads, Settings and Quit">
 </p>
 
 On Windows, paste this into PowerShell to install it with everything it needs:
@@ -23,6 +23,8 @@ For Linux and macOS, see [Install](#install).
 - **Twitch search** for live streams, by game, title or streamer
 - **Watch** in mpv, or **listen** without leaving the terminal
 - **Download** in the quality you pick, then browse and play what you've saved
+- **History** on your computer only: resume a video where you stopped, and see
+  what you've watched in search results
 - **SponsorBlock** skips sponsor reads and subscribe reminders, both when
   watching and in downloads
 - **8 colour themes**, and a different historical quote each time you open it
@@ -54,6 +56,12 @@ Click the subtitle button to pick a language, or the one beside it for audio
 tracks.
 
 ![A list of subtitles over the video: English, French and Spanish](docs/images/subtitles.jpg)
+
+### History
+
+Pick up where you left off.
+
+![The history: watched videos with how long ago, marked as finished or part-way, with the selected video's thumbnail and how far it got](docs/images/history.png)
 
 ### Now Playing
 
@@ -158,6 +166,7 @@ crabtube --help
 | ↑ / ↓     | move                                    |
 | Enter     | select                                  |
 | Tab       | load more results (in the results list) |
+| Ctrl+X    | remove from the history (in History)    |
 | Esc       | back                                    |
 | Ctrl+C    | quit                                    |
 
@@ -216,8 +225,19 @@ options under *Settings* writes the config file.
 | `fullscreen`     | `--fullscreen[=bool]`  | `false`                 |
 | `modern_controls` | `--modern-controls[=bool]` | `true`             |
 | `ipv4`           | `--ipv4[=bool]`        | `false`                 |
+| `history`        | `--history[=bool]`     | `true`                  |
 | `sponsorblock`   | `--sponsorblock[=bool]` | `true`                 |
 | `sponsorblock_categories` | `--sponsorblock-categories` | `["sponsor", "selfpromo", "interaction"]` |
+
+### History
+
+CrabTube remembers the last 500 YouTube videos you watched and how far you got.
+Opening one again offers *Resume*, and results show `•` for videos you're part-way
+through and `✓` for ones you finished. Listening and Twitch streams aren't
+recorded.
+
+It's kept in `history.json` next to the config file and never sent anywhere.
+Under *Settings → History* you can turn it off or clear it.
 
 ### Video controls
 

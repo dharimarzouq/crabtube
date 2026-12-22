@@ -53,6 +53,7 @@ pub struct FileConfig {
     pub fullscreen: Option<bool>,
     pub modern_controls: Option<bool>,
     pub ipv4: Option<bool>,
+    pub history: Option<bool>,
     pub sponsorblock: Option<bool>,
     pub sponsorblock_categories: Option<Vec<String>>,
 }
@@ -72,6 +73,8 @@ pub struct Settings {
     pub modern_controls: bool,
     /// Reach YouTube over IPv4 only.
     pub ipv4: bool,
+    /// Remember what was watched, and how far.
+    pub history: bool,
     pub sponsorblock: bool,
     pub sponsorblock_categories: Vec<String>,
 }
@@ -100,6 +103,7 @@ pub fn save(s: &Settings) -> Result<(), String> {
         fullscreen: Some(s.fullscreen),
         modern_controls: Some(s.modern_controls),
         ipv4: Some(s.ipv4),
+        history: Some(s.history),
         sponsorblock: Some(s.sponsorblock),
         sponsorblock_categories: Some(s.sponsorblock_categories.clone()),
     };

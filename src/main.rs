@@ -6,6 +6,7 @@ mod config;
 mod controls;
 mod error;
 mod fzf;
+mod history;
 mod links;
 mod media;
 mod player;
@@ -64,6 +65,10 @@ struct Cli {
     #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true")]
     ipv4: Option<bool>,
 
+    /// Remember what you watch, and resume it, on this computer only [default: true]
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true")]
+    history: Option<bool>,
+
     /// Skip sponsor segments with SponsorBlock (--sponsorblock=false to turn off) [default: true]
     #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true")]
     sponsorblock: Option<bool>,
@@ -115,6 +120,7 @@ fn resolve(cli: Cli) -> Result<Settings, String> {
         fullscreen: cli.fullscreen.or(file.fullscreen).unwrap_or(false),
         modern_controls: cli.modern_controls.or(file.modern_controls).unwrap_or(true),
         ipv4: cli.ipv4.or(file.ipv4).unwrap_or(false),
+        history: cli.history.or(file.history).unwrap_or(true),
         sponsorblock: cli.sponsorblock.or(file.sponsorblock).unwrap_or(true),
         sponsorblock_categories,
         config_path,
@@ -129,9 +135,11 @@ fn run() -> Result<(), String> {
         settings.theme = theme::current().name.to_string();
     }
     term::guard_terminal();
+    let history = history::History::beside(&settings.config_path);
     let result = app::App {
         settings,
         links: Default::default(),
+        history,
     }
     .run()
     .map_err(|e| e.to_string());

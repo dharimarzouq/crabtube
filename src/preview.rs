@@ -20,7 +20,7 @@ pub const THEME_ENV: &str = "CRABTUBE_THEME";
 
 #[derive(Clone, Copy)]
 pub enum Kind {
-    /// Rows: idx, title, thumb, duration, author, views, published.
+    /// Rows: idx, title, thumb, duration, author, views, published, watched.
     Search,
     /// Rows: idx, file name.
     Download,
@@ -124,6 +124,9 @@ pub fn run(args: &[String]) -> i32 {
                 text.push(style::accent(&ui::pad(field(4), w)));
                 text.push(String::new());
                 text.extend(details(field(3), field(5), field(6)));
+                if !field(7).is_empty() {
+                    text.push(detail("history", field(7)));
+                }
                 text
             };
             lines = beside_or_above(Path::new(field(2)), w, h, summary);
@@ -134,7 +137,7 @@ pub fn run(args: &[String]) -> i32 {
                 w,
                 h.saturating_sub(POSTER_TEXT_ROWS),
             ));
-            let meta: Vec<&str> = [field(3), field(5), field(6)]
+            let meta: Vec<&str> = [field(3), field(5), field(6), field(7)]
                 .into_iter()
                 .filter(|s| !s.is_empty())
                 .collect();

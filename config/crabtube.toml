@@ -19,6 +19,9 @@ theme = "Slate"
 fullscreen = false
 # Reach YouTube over IPv4 only, for when it takes you for a bot. Default: false
 ipv4 = false
+# Remember what you watch and how far you got, on this computer only.
+# Default: true
+history = true
 # Modern controls in the video player, in the theme's colours. Default: true
 # Set to false for mpv's own, or if your mpv setup already replaces them.
 modern_controls = true

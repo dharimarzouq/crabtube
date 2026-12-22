@@ -290,7 +290,8 @@ impl App {
         controls::mpv_args(self.settings.modern_controls && has_track_menus())
     }
 
-    pub fn watch(&self, v: &Video, links: Option<Shared>) -> Result<()> {
+    /// `start`: seconds in, to resume.
+    pub fn watch(&self, v: &Video, links: Option<Shared>, start: Option<f64>) -> Result<()> {
         let mut args = self.window_args();
         if self.settings.fullscreen {
             args.push("--fs".to_string());
@@ -306,8 +307,14 @@ impl App {
         args.push(format!("--ytdl-format={format}"));
         args.extend(self.network_args(v));
         let _skipper = self.sponsorblock(v, &mut args);
+        args.extend(start.map(|s| format!("--start={s:.1}")));
+        let follower = self.settings.history.then(|| self.history.follow(v)).flatten();
+        args.extend(follower.as_ref().map(|f| f.mpv_arg.clone()));
         args.push(v.url.clone());
-        play_video(&track(v), args, links)
+        let result = play_video(&track(v), args, links);
+        drop(follower); // writes the history
+        self.history.reload();
+        result
     }
 
     /// Starts the SponsorBlock lookup when it is on, adding mpv's script
