@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 pub const DEFAULT_SEARCH_LIMIT: usize = 30;
-pub const DEFAULT_PRELOAD: usize = 3;
+pub const DEFAULT_PRELOAD: usize = 1;
 pub const DEFAULT_QUALITY: &str = "720p";
 pub const DEFAULT_THEME: &str = "Slate";
 
@@ -89,7 +89,8 @@ pub fn save(s: &Settings) -> Result<(), String> {
     }
     let file = FileConfig {
         search_limit: Some(s.search_limit),
-        preload: Some(s.preload),
+        // Not a choice made in Settings, so keep following the default.
+        preload: (s.preload != DEFAULT_PRELOAD).then_some(s.preload),
         quality: Some(s.quality.clone()),
         downloads_path: Some(s.downloads_path.clone()),
         theme: Some(s.theme.clone()),

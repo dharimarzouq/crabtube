@@ -206,7 +206,7 @@ fn error_lines(log: &str, stderr: &str) -> String {
 fn hint(reasons: &str, have_deno: bool) -> String {
     let r = reasons.to_lowercase();
     let msg = if r.contains("not a bot") || r.contains("sign in to confirm") {
-        "YouTube is asking this connection to prove it is not a bot. Update yt-dlp (scoop update yt-dlp) and retry, or try again later."
+        "YouTube suspects this connection is a bot. If you use a VPN, turn it off. Otherwise wait a while before trying again: repeated tries can keep the block going. CrabTube won't load videos ahead of time until you restart it."
     } else if r.contains("javascript runtime") || r.contains("js-runtimes") {
         "yt-dlp needs a JavaScript runtime for YouTube: install one (scoop install deno)."
     } else if r.contains("http error 403") && !have_deno {
@@ -417,7 +417,7 @@ mod tests {
             r,
             "ytdl_hook: ERROR: Sign in to confirm you're not a bot\ncplayer: Exiting"
         );
-        assert!(hint(&r, true).contains("not a bot"));
+        assert!(hint(&r, true).contains("suspects this connection is a bot"));
         assert_eq!(error_lines("", "from stderr"), "from stderr");
         assert!(hint("something else", false).is_empty());
         let refused = "curl: HTTP error 403\ntimeline: failed to load segment";

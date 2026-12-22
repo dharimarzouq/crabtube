@@ -182,15 +182,20 @@ When a track ends, the next search result plays. Live streams are left out of
 the queue.
 
 YouTube's links take yt-dlp a few seconds to get, so CrabTube gets them
-ahead of time: for the first 3 search results, for a video when you open its
+ahead of time: for the first search result, for a video when you open its
 menu, and for the next track while one is playing. `preload` sets how many
-results, and 0 turns that part off.
+results, and 0 turns that part off; more than a few can make YouTube suspect a
+bot. If it does, CrabTube stops loading ahead until you restart it.
 
 ### If a video won't play
 
 "HTTP error 403" means YouTube refused the stream, usually because yt-dlp or
 mpv is out of date or Deno is missing. On Windows, run the install line again.
 Elsewhere, update yt-dlp and mpv and install [Deno](https://deno.com).
+
+"Sign in to confirm you're not a bot" means YouTube suspects your connection. If
+you use a VPN, turn it off. Otherwise wait a while before trying again, as
+repeated tries can keep the block going.
 
 ## Configuration
 
@@ -203,7 +208,7 @@ options under *Settings* writes the config file.
 | Key              | Flag                   | Default                 |
 |------------------|------------------------|-------------------------|
 | `search_limit`   | `-l, --search-limit`   | `30`                    |
-| `preload`        | `--preload`            | `3`                     |
+| `preload`        | `--preload`            | `1`                     |
 | `quality`        | `-q, --quality`        | `720p`                  |
 | `downloads_path` | `-d, --downloads-path` | `~/Videos/CrabTube`     |
 | `theme`          | `-t, --theme`          | `Slate`                 |
