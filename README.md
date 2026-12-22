@@ -15,8 +15,8 @@ previews drawn right in the terminal. Playback goes through
 
 - YouTube search with thumbnail previews (no API key)
 - Twitch search: find live streams by game, title or streamer name (no login)
-- Watch with mpv, or listen to the audio only, with a seek bar and a volume bar
-  (arrows seek, `+` and `-` change the volume, `m` mutes, space pauses)
+- Watch with mpv, or listen in the terminal on a Now Playing screen with cover
+  art, seek and volume bars, and the next results queued up
 - Download with quality selection (yt-dlp)
 - Skips sponsor reads and subscribe reminders with
   [SponsorBlock](https://sponsor.ajay.app), both when watching and in downloads
@@ -105,6 +105,21 @@ crabtube --help
 | Ctrl+C    | quit                                    |
 
 Inside mpv, mpv's own keys apply (`q` quits back to the list, space pauses).
+
+While listening, keys go to the terminal:
+
+| Key       | Action                          |
+|-----------|---------------------------------|
+| Space     | pause                           |
+| ← / →     | seek 5 seconds                  |
+| ↑ / ↓     | seek 1 minute                   |
+| `+` / `-` | volume                          |
+| `m`       | mute                            |
+| `n`       | next (search results only)      |
+| `q`       | stop                            |
+
+When a track ends, the next search result plays. Live streams are left out of
+the queue.
 
 ## Configuration
 

@@ -114,14 +114,24 @@ mod tty {
     }
 
     pub fn enable_vt() {}
+
+    pub fn size() -> Option<(usize, usize)> {
+        // SAFETY: fills a zeroed struct; the result is checked before use.
+        unsafe {
+            let mut w: libc::winsize = std::mem::zeroed();
+            (libc::ioctl(libc::STDOUT_FILENO, libc::TIOCGWINSZ, &mut w) == 0)
+                .then_some((w.ws_col as usize, w.ws_row as usize))
+        }
+    }
 }
 
 #[cfg(windows)]
 mod tty {
     use std::sync::Mutex;
     use windows_sys::Win32::System::Console::{
-        ENABLE_ECHO_INPUT, ENABLE_LINE_INPUT, ENABLE_VIRTUAL_TERMINAL_PROCESSING, FlushConsoleInputBuffer,
-        GetConsoleMode, GetStdHandle, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, SetConsoleMode,
+        CONSOLE_SCREEN_BUFFER_INFO, ENABLE_ECHO_INPUT, ENABLE_LINE_INPUT, ENABLE_VIRTUAL_TERMINAL_PROCESSING,
+        FlushConsoleInputBuffer, GetConsoleMode, GetConsoleScreenBufferInfo, GetStdHandle, STD_INPUT_HANDLE,
+        STD_OUTPUT_HANDLE, SetConsoleMode,
     };
 
     static SAVED: Mutex<Option<u32>> = Mutex::new(None);
@@ -163,20 +173,43 @@ mod tty {
             }
         }
     }
+
+    pub fn size() -> Option<(usize, usize)> {
+        // SAFETY: fills a zeroed struct; the result is checked before use.
+        unsafe {
+            let mut i: CONSOLE_SCREEN_BUFFER_INFO = std::mem::zeroed();
+            if GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &mut i) == 0 {
+                return None;
+            }
+            let w = i.srWindow;
+            Some((
+                (w.Right - w.Left + 1).max(0) as usize,
+                (w.Bottom - w.Top + 1).max(0) as usize,
+            ))
+        }
+    }
 }
 
+/// The terminal's (columns, rows), or a classic 80x24 if it won't say.
+pub fn size() -> (usize, usize) {
+    tty::size().filter(|&(c, r)| c > 0 && r > 0).unwrap_or((80, 24))
+}
+
+/// Draws a progress bar in the middle of the screen.
 pub fn print_progress(label: &str, current: usize, total: usize) {
     if total == 0 {
         return;
     }
     const WIDTH: usize = 30;
     let filled = (current * WIDTH / total).min(WIDTH);
-    let bar = style::bar(&"█".repeat(filled)) + &style::muted(&"░".repeat(WIDTH - filled));
+    let bar = style::bar(&"━".repeat(filled)) + &style::border(&"━".repeat(WIDTH - filled));
+    let (cols, rows) = size();
+    let (row, col) = ((rows / 2).max(1), (cols.saturating_sub(WIDTH + 5) / 2).max(1));
     out(&format!(
-        "\x1b[3;4H\x1b[2K{}  {}  {:3}%",
-        style::muted(label),
-        bar,
-        (current * 100 / total).min(100)
+        "\x1b[{row};{col}H\x1b[2K{}\x1b[{};{col}H\x1b[2K{bar} {}",
+        style::bold(label),
+        row + 1,
+        style::muted(&format!("{:3}%", (current * 100 / total).min(100)))
     ));
 }
 
