@@ -103,10 +103,13 @@ fn render_with(path: &Path, cols: usize, rows: usize, truecolor: bool) -> Option
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicU32, Ordering};
 
     fn sample(w: u32, h: u32) -> std::path::PathBuf {
-        let path =
-            std::env::temp_dir().join(format!("crabtube-thumb-test-{}-{w}x{h}.png", std::process::id()));
+        // Tests run in parallel and delete their image, so never share one.
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!("crabtube-thumb-test-{}-{n}.png", std::process::id()));
         image::RgbImage::from_fn(w, h, |x, _| {
             if x < w / 2 {
                 [255, 0, 0].into()
