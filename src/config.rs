@@ -49,6 +49,7 @@ pub struct FileConfig {
     pub downloads_path: Option<String>,
     pub theme: Option<String>,
     pub fullscreen: Option<bool>,
+    pub modern_controls: Option<bool>,
     pub sponsorblock: Option<bool>,
     pub sponsorblock_categories: Option<Vec<String>>,
 }
@@ -62,6 +63,8 @@ pub struct Settings {
     pub downloads_path: String,
     pub theme: String,
     pub fullscreen: bool,
+    /// ModernZ in the video player, rather than mpv's own controls.
+    pub modern_controls: bool,
     pub sponsorblock: bool,
     pub sponsorblock_categories: Vec<String>,
 }
@@ -86,6 +89,7 @@ pub fn save(s: &Settings) -> Result<(), String> {
         downloads_path: Some(s.downloads_path.clone()),
         theme: Some(s.theme.clone()),
         fullscreen: Some(s.fullscreen),
+        modern_controls: Some(s.modern_controls),
         sponsorblock: Some(s.sponsorblock),
         sponsorblock_categories: Some(s.sponsorblock_categories.clone()),
     };

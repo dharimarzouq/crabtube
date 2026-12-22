@@ -3,6 +3,7 @@
 mod app;
 mod audioui;
 mod config;
+mod controls;
 mod error;
 mod fzf;
 mod media;
@@ -45,9 +46,13 @@ struct Cli {
     #[arg(short, long, value_parser = clap::builder::PossibleValuesParser::new(theme::names()))]
     theme: Option<String>,
 
-    /// Start mpv in fullscreen (--fullscreen=false for a window) [default: true]
+    /// Start videos in fullscreen [default: false]
     #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true")]
     fullscreen: Option<bool>,
+
+    /// Modern video controls (--modern-controls=false for mpv's own) [default: true]
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true")]
+    modern_controls: Option<bool>,
 
     /// Skip sponsor segments with SponsorBlock (--sponsorblock=false to turn off) [default: true]
     #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true")]
@@ -91,7 +96,8 @@ fn resolve(cli: Cli) -> Result<Settings, String> {
             .theme
             .or(file.theme)
             .unwrap_or_else(|| config::DEFAULT_THEME.to_string()),
-        fullscreen: cli.fullscreen.or(file.fullscreen).unwrap_or(true),
+        fullscreen: cli.fullscreen.or(file.fullscreen).unwrap_or(false),
+        modern_controls: cli.modern_controls.or(file.modern_controls).unwrap_or(true),
         sponsorblock: cli.sponsorblock.or(file.sponsorblock).unwrap_or(true),
         sponsorblock_categories,
         config_path,

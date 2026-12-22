@@ -94,12 +94,13 @@ irm https://raw.githubusercontent.com/dharimarzouq/crabtube/main/install.ps1 | i
 It installs [Scoop](https://scoop.sh) if you don't have it, uses it to install
 whichever of fzf, yt-dlp, deno, ffmpeg and mpv are missing, then puts `crabtube.exe`
 in `%LOCALAPPDATA%\Programs\crabtube` and adds it to your PATH. Nothing needs
-administrator rights. Run the same line again to update CrabTube and the tools
+administrator rights. With Windows Terminal, it also adds **CrabTube** to the
+Start menu, which opens in a window without the title bar and tabs. Run the same line again to update CrabTube and the tools
 Scoop installed that YouTube changes tend to break (yt-dlp, deno and mpv).
 [`install.ps1`](install.ps1) is short if you'd like to read it first.
 
-To uninstall, delete `%LOCALAPPDATA%\Programs\crabtube`, remove it from your
-user PATH, and, if you want, run `scoop uninstall fzf yt-dlp deno ffmpeg mpv`.
+To uninstall, delete `%LOCALAPPDATA%\Programs\crabtube` and the Start menu
+entry, remove the folder from your user PATH, and, if you want, run `scoop uninstall fzf yt-dlp deno ffmpeg mpv`.
 
 Prefer to do it by hand? Download `crabtube-windows-x86_64.zip` from the
 [latest release](https://github.com/dharimarzouq/crabtube/releases/latest),
@@ -135,7 +136,7 @@ cargo install --path .
 ```bash
 crabtube                      # uses ~/.config/crabtube/crabtube.toml
 crabtube -q 1080p -l 50       # one-off overrides
-crabtube --fullscreen=false   # windowed mpv
+crabtube --fullscreen         # open videos in fullscreen
 crabtube --help
 ```
 
@@ -147,7 +148,10 @@ crabtube --help
 | Esc       | back                                    |
 | Ctrl+C    | quit                                    |
 
-Inside mpv, mpv's own keys apply (`q` quits back to the list, space pauses).
+Videos open in a window with modern controls: a seek bar that shows the time as
+you skip, a volume slider, and menus for audio tracks and subtitles. mpv's own
+keys still apply: `q` quits back to the list, space pauses, `f` toggles
+fullscreen, and `9` / `0` change the volume.
 
 While listening, keys go to the terminal:
 
@@ -176,7 +180,7 @@ Copy [`config/crabtube.toml`](config/crabtube.toml) to
 `~/.config/crabtube/crabtube.toml` (`%APPDATA%\crabtube\crabtube.toml` on
 Windows), or point `--config` / `CRABTUBE_CONFIG` at
 another file. Settings resolve as **flag → config file → default**. Changing the
-theme, quality or SponsorBlock under *Settings* writes the config file.
+options under *Settings* writes the config file.
 
 | Key              | Flag                   | Default                 |
 |------------------|------------------------|-------------------------|
@@ -184,9 +188,18 @@ theme, quality or SponsorBlock under *Settings* writes the config file.
 | `quality`        | `-q, --quality`        | `720p`                  |
 | `downloads_path` | `-d, --downloads-path` | `~/Videos/CrabTube`     |
 | `theme`          | `-t, --theme`          | `Slate`                 |
-| `fullscreen`     | `--fullscreen[=bool]`  | `true`                  |
+| `fullscreen`     | `--fullscreen[=bool]`  | `false`                 |
+| `modern_controls` | `--modern-controls[=bool]` | `true`             |
 | `sponsorblock`   | `--sponsorblock[=bool]` | `true`                 |
 | `sponsorblock_categories` | `--sponsorblock-categories` | `["sponsor", "selfpromo", "interaction"]` |
+
+### Video controls
+
+The controls in the video window are
+[ModernZ](https://github.com/Samillion/ModernZ), in your theme's colours. They
+only load in windows CrabTube opens, so your own mpv setup isn't changed. They
+need mpv 0.40 or later; older versions use mpv's own controls. If your mpv setup
+already replaces its controls, set *Controls* to mpv under *Settings*.
 
 ### Twitch
 
@@ -256,3 +269,6 @@ If that release already exists it does nothing. You can also start it by hand
 ## License
 
 GPL-3.0, the same as the original GopherTube, which this is a derivative of.
+
+The bundled [ModernZ](https://github.com/Samillion/ModernZ) controls in
+`assets/modernz` are LGPL-2.1.

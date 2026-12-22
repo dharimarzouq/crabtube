@@ -11,9 +11,11 @@ downloads_path = "~/Videos/CrabTube"
 # Theme: Slate, Tokyo Night, Catppuccin Mocha, Gruvbox, Nord, Dracula,
 # Rose Pine or Everforest
 theme = "Slate"
-# Start mpv in fullscreen for video playback (default: true).
-# Set to false to play in a windowed mpv (e.g. on a tiling window manager).
-fullscreen = true
+# Open videos in fullscreen. Default: false (f toggles it while watching)
+fullscreen = false
+# Modern controls in the video player, in the theme's colours. Default: true
+# Set to false for mpv's own, or if your mpv setup already replaces them.
+modern_controls = true
 # Skip sponsor segments with SponsorBlock (https://sponsor.ajay.app). Default: true
 sponsorblock = true
 # Which segments to skip. Any of: sponsor, selfpromo, interaction (subscribe

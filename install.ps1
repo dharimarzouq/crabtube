@@ -10,7 +10,8 @@
     It installs Scoop (https://scoop.sh) if you don't have it, uses it to
     install whichever of fzf, yt-dlp, deno, ffmpeg and mpv are missing, then
     puts the latest crabtube.exe in %LOCALAPPDATA%\Programs\crabtube and adds
-    that folder to your user PATH. Nothing needs administrator rights.
+    that folder to your user PATH, and CrabTube to the Start menu. Nothing
+    needs administrator rights.
 
     Run it again at any time to update CrabTube, along with yt-dlp, deno and
     mpv if Scoop installed them. YouTube changes often, and old versions of
@@ -165,9 +166,30 @@
 
     Add-ToPath $InstallDir
 
+    # 4. A Start menu entry that opens CrabTube in a window of its own, with
+    # Windows Terminal's focus mode hiding the title bar and tabs.
+    $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'CrabTube.lnk'
+    if (Have 'wt') {
+        try {
+            $exe = Join-Path $InstallDir 'crabtube.exe'
+            $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
+            $link.TargetPath = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\wt.exe'
+            if (-not (Test-Path $link.TargetPath)) { $link.TargetPath = (Get-Command 'wt').Source }
+            $link.Arguments = "--window new --focus new-tab --title CrabTube `"$exe`""
+            $link.WorkingDirectory = '%USERPROFILE%'
+            $link.Description = 'YouTube and Twitch in the terminal'
+            $link.Save()
+        } catch {
+            Write-Warning "Could not add CrabTube to the Start menu: $($_.Exception.Message)"
+        }
+    }
+
     $version = & (Join-Path $InstallDir 'crabtube.exe') --version
     Write-Host ''
     Write-Host "$version is installed in $InstallDir" -ForegroundColor Green
     Write-Host 'Run it by typing:  crabtube' -ForegroundColor Green
+    if (Test-Path $shortcut) {
+        Write-Host 'Or open CrabTube from the Start menu, for a window without the top bar.' -ForegroundColor Green
+    }
     Write-Host '(In terminals that were already open, use a new tab or window first.)'
 }

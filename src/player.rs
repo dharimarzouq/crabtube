@@ -9,9 +9,10 @@ use crate::media::{Source, Video};
 use crate::sponsorblock;
 use crate::term::{self, require_tools};
 use crate::theme::style;
-use crate::{preview, ui};
+use crate::{controls, preview, ui};
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 
 /// Maps a quality such as "720p" (or "Audio") to a yt-dlp/mpv format selector.
 pub fn quality_format(q: &str) -> String {
@@ -219,9 +220,31 @@ fn tail(s: &str, n: usize) -> String {
     }
 }
 
+/// Whether the installed mpv has the track menus the modern controls open
+/// (0.40 and later).
+fn has_track_menus() -> bool {
+    static NEW: OnceLock<bool> = OnceLock::new();
+    *NEW.get_or_init(|| {
+        let out = Command::new(mpv_program()).arg("--version").output();
+        out.is_ok_and(|o| mpv_version(&String::from_utf8_lossy(&o.stdout)) >= Some((0, 40)))
+    })
+}
+
+/// Parses "mpv v0.42.0 Copyright ..." into (0, 42).
+fn mpv_version(s: &str) -> Option<(u32, u32)> {
+    let version = s.split_whitespace().nth(1)?.trim_start_matches('v');
+    let mut parts = version.split('.');
+    Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
+}
+
 impl App {
+    /// How the video window looks.
+    fn window_args(&self) -> Vec<String> {
+        controls::mpv_args(self.settings.modern_controls && has_track_menus())
+    }
+
     pub fn watch(&self, v: &Video) -> Result<()> {
-        let mut args = Vec::new();
+        let mut args = self.window_args();
         if self.settings.fullscreen {
             args.push("--fs".to_string());
         }
@@ -288,7 +311,7 @@ impl App {
         if audioui::is_audio_file(path) {
             return play_audio(&track, &[], vec!["--no-video".into(), file]).map(|_| ());
         }
-        let mut args = Vec::new();
+        let mut args = self.window_args();
         if self.settings.fullscreen {
             args.push("--fs".to_string());
         }
@@ -378,6 +401,14 @@ mod tests {
         let refused = "curl: HTTP error 403\ntimeline: failed to load segment";
         assert!(hint(refused, false).contains("install deno"));
         assert!(hint(refused, true).contains("scoop update yt-dlp mpv"));
+    }
+
+    #[test]
+    fn mpv_versions() {
+        assert_eq!(mpv_version("mpv v0.42.0 Copyright"), Some((0, 42)));
+        assert_eq!(mpv_version("mpv 0.37.0 Copyright"), Some((0, 37)));
+        assert_eq!(mpv_version("mpv v0.41.0-123-gabcdef"), Some((0, 41)));
+        assert_eq!(mpv_version("mpv git-abc"), None);
     }
 
     #[test]

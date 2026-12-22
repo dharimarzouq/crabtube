@@ -294,11 +294,20 @@ impl App {
     fn settings_screen(&mut self) -> Result<()> {
         let mut current = String::new();
         loop {
-            let sb = if self.settings.sponsorblock { "on" } else { "off" };
+            let on = |b: bool| if b { "on" } else { "off" };
+            let sb = on(self.settings.sponsorblock);
+            let fullscreen = on(self.settings.fullscreen);
+            let controls = if self.settings.modern_controls {
+                "modern"
+            } else {
+                "mpv"
+            };
             let crumbs = |page: &str| vec!["Settings".to_string(), page.to_string()];
             let items = [
                 Item::detailed("theme", "Theme", "colours everywhere", theme::current().name),
                 Item::detailed("quality", "Quality", "for watching", &self.settings.quality),
+                Item::detailed("fullscreen", "Fullscreen", "open videos fullscreen", fullscreen),
+                Item::detailed("controls", "Controls", "buttons in the video player", controls),
                 Item::detailed("sponsorblock", "SponsorBlock", "skip sponsored parts", sb),
             ];
             current = Menu {
@@ -342,6 +351,8 @@ impl App {
                     }
                     self.settings.theme = name;
                 }
+                "fullscreen" => self.settings.fullscreen = !self.settings.fullscreen,
+                "controls" => self.settings.modern_controls = !self.settings.modern_controls,
                 _ => self.settings.sponsorblock = !self.settings.sponsorblock,
             }
             config::save(&self.settings).map_err(|e| format!("setting applied but not saved: {e}"))?;
