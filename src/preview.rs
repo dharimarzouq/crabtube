@@ -3,6 +3,7 @@
 //! Passing only a number through the shell means no quoting problems on any
 //! platform, whatever a title or file name contains.
 
+use crate::theme::{self, style};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -12,6 +13,9 @@ pub const ARG: &str = "__preview";
 pub const ROWS_ENV: &str = "CRABTUBE_ROWS";
 /// Environment variable naming the downloads directory.
 pub const DIR_ENV: &str = "CRABTUBE_DIR";
+
+/// Environment variable naming the theme, so previews match the menus.
+pub const THEME_ENV: &str = "CRABTUBE_THEME";
 
 #[derive(Clone, Copy)]
 pub enum Kind {
@@ -52,11 +56,14 @@ fn quote(s: &str) -> String {
 }
 
 /// Writes the rows fzf shows to a file the preview helper can read, and
-/// returns the environment entry pointing at it.
-pub fn rows_file(rows: &str) -> std::io::Result<(String, String)> {
+/// returns the environment the helper needs.
+pub fn rows_file(rows: &str) -> std::io::Result<Vec<(String, String)>> {
     let path = rows_path();
     std::fs::write(&path, rows)?;
-    Ok((ROWS_ENV.into(), path.to_string_lossy().into_owned()))
+    Ok(vec![
+        (ROWS_ENV.into(), path.to_string_lossy().into_owned()),
+        (THEME_ENV.into(), theme::current().name.into()),
+    ])
 }
 
 fn rows_path() -> PathBuf {
@@ -73,6 +80,9 @@ pub fn run(args: &[String]) -> i32 {
     let (Some(kind), Some(idx)) = (args.first(), args.get(1).and_then(|s| s.parse::<usize>().ok())) else {
         return 2;
     };
+    if let Ok(name) = std::env::var(THEME_ENV) {
+        theme::apply(&name);
+    }
     let rows = std::env::var(ROWS_ENV)
         .ok()
         .and_then(|p| std::fs::read_to_string(p).ok())
@@ -97,27 +107,58 @@ pub fn run(args: &[String]) -> i32 {
 
     match kind.as_str() {
         "search" => {
-            draw_thumbnail(Path::new(field(2)), w, h.saturating_sub(5));
+            // Room for a blank line, a title of up to 3 lines, channel and details.
+            draw_thumbnail(Path::new(field(2)), w, h.saturating_sub(6));
             println!();
-            println!("{}", field(1));
-            println!("{}", field(4));
+            println!("{}", style::bold(field(1)));
+            println!("{}", style::accent(field(4)));
             let meta: Vec<&str> = [field(3), field(5), field(6)]
                 .into_iter()
                 .filter(|s| !s.is_empty())
                 .collect();
-            println!("{}", meta.join(" · "));
+            println!("{}", style::muted(&meta.join("  ·  ")));
         }
         "download" => {
             let name = field(1);
+            let mut meta = Path::new(name)
+                .extension()
+                .map(|e| e.to_string_lossy().to_uppercase())
+                .unwrap_or_default();
             if let Ok(dir) = std::env::var(DIR_ENV) {
-                draw_thumbnail(&thumbnail_for(Path::new(&dir), name), w, h.saturating_sub(3));
+                let dir = Path::new(&dir);
+                draw_thumbnail(&thumbnail_for(dir, name), w, h.saturating_sub(5));
+                if let Ok(m) = std::fs::metadata(dir.join(name)) {
+                    meta = format!("{meta}  ·  {}", file_size(m.len()));
+                }
             }
             println!();
-            println!("{name}");
+            println!("{}", style::bold(&display_name(name)));
+            println!("{}", style::muted(&meta));
         }
         _ => return 2,
     }
     0
+}
+
+/// Downloads are saved with everything unusual turned into "_"; show spaces.
+pub fn display_name(file: &str) -> String {
+    let stem = Path::new(file).file_stem().unwrap_or_default().to_string_lossy();
+    let words: Vec<&str> = stem.split(['_', ' ']).filter(|w| !w.is_empty()).collect();
+    if words.is_empty() {
+        file.to_string()
+    } else {
+        words.join(" ")
+    }
+}
+
+/// 12345678 -> "11.8 MB".
+fn file_size(bytes: u64) -> String {
+    let mb = bytes as f64 / (1024.0 * 1024.0);
+    if mb >= 1024.0 {
+        format!("{:.1} GB", mb / 1024.0)
+    } else {
+        format!("{mb:.1} MB")
+    }
 }
 
 /// The row whose first column is idx.
@@ -163,6 +204,14 @@ mod tests {
     fn command_passes_only_the_index() {
         assert!(command(Kind::Search).ends_with(" __preview search {1}"));
         assert!(command(Kind::Download).ends_with(" __preview download {1}"));
+    }
+
+    #[test]
+    fn describes_downloads() {
+        assert_eq!(display_name("My__Video_1.mp4"), "My Video 1");
+        assert_eq!(display_name("___.mp4"), "___.mp4");
+        assert_eq!(file_size(12_345_678), "11.8 MB");
+        assert_eq!(file_size(3 << 30), "3.0 GB");
     }
 
     #[test]

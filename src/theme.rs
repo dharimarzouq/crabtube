@@ -142,6 +142,12 @@ pub mod style {
     pub fn accent(s: &str) -> String {
         paint(current().accent, true, s)
     }
+    pub fn secondary(s: &str) -> String {
+        paint(current().secondary, true, s)
+    }
+    pub fn border(s: &str) -> String {
+        paint(current().border, false, s)
+    }
     pub fn bar(s: &str) -> String {
         paint(current().accent, false, s)
     }
@@ -156,6 +162,21 @@ pub mod style {
     }
 }
 
+impl Theme {
+    /// The theme's main colours as a row of dots, for the theme picker.
+    pub fn swatch(&self) -> String {
+        [
+            self.accent,
+            self.secondary,
+            self.success,
+            self.warning,
+            self.danger,
+        ]
+        .map(|c| paint(c, false, "●"))
+        .join(" ")
+    }
+}
+
 /// Maps the active theme onto fzf's --color option so the pickers match the
 /// rest of the UI.
 pub fn fzf_colors() -> String {
@@ -165,7 +186,7 @@ pub fn fzf_colors() -> String {
         "bg:-1".into(),
         format!("hl:{}", t.accent),
         format!("fg+:{}", t.text),
-        "bg+:-1".into(),
+        format!("bg+:{}", t.border),
         format!("hl+:{}", t.accent),
         format!("info:{}", t.subtext),
         format!("prompt:{}", t.accent),
@@ -174,6 +195,7 @@ pub fn fzf_colors() -> String {
         format!("spinner:{}", t.secondary),
         format!("header:{}", t.subtext),
         format!("border:{}", t.border),
+        format!("label:{}", t.accent),
         "gutter:-1".into(),
     ];
     format!("--color={}", pairs.join(","))
