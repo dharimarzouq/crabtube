@@ -2,18 +2,16 @@
 
 use crate::config::{self, Settings, expand_path};
 use crate::error::{AppError, Result};
-use crate::fzf::{self, FzfOpts, Item, choice, clean_field, pad, start_at};
+use crate::fzf::{self, FzfOpts, Item, Menu, clean_field, start_at};
 use crate::media::{Source, Video};
 use crate::preview::{self, Kind};
 use crate::term::{self, notify, show_error};
 use crate::theme::{self, style};
+use crate::ui::{self, pad};
 use std::fmt::Write;
 use std::path::Path;
 
 const MEDIA_EXTS: &[&str] = &["mp4", "mkv", "webm", "avi", "m4a", "mp3", "opus"];
-
-/// Previews sit beside the list, or above it when the terminal is narrow.
-const PREVIEW_WINDOW: &str = "--preview-window=left,45%,wrap,border-right,<34(up,50%,wrap,border-bottom)";
 
 pub struct App {
     pub settings: Settings,
@@ -31,14 +29,23 @@ impl App {
                 1 => "1 file".to_string(),
                 n => format!("{n} files"),
             };
+            let summary = format!("{} · {}", self.settings.quality, theme::current().name);
             let menu = [
-                Item::detailed("youtube", &style::danger("▸"), "YouTube", "search videos"),
-                Item::detailed("twitch", &style::secondary("●"), "Twitch", "search live streams"),
-                Item::detailed("downloads", &style::success("↓"), "Downloads", &downloads),
-                Item::detailed("settings", &style::warning("≡"), "Settings", &self.summary()),
-                Item::detailed("quit", &style::muted("×"), "Quit", ""),
+                Item::detailed("youtube", "YouTube", "search videos", ""),
+                Item::detailed("twitch", "Twitch", "search live streams", ""),
+                Item::detailed("downloads", "Downloads", "saved for offline", &downloads),
+                Item::detailed("settings", "Settings", "quality, theme, SponsorBlock", &summary),
+                Item::detailed("quit", "Quit", "", ""),
             ];
-            current = match fzf::menu("", logo(), "quit", &menu, &current) {
+            let shown = Menu {
+                banner: ui::logo(fzf::CARD_TEXT.min(term::size().0.saturating_sub(6))),
+                back: "quit",
+                items: &menu,
+                current: &current,
+                ..Default::default()
+            }
+            .show();
+            current = match shown {
                 Ok(c) => c,
                 Err(AppError::Back | AppError::Quit) => return Ok(()),
                 Err(e) => return Err(e),
@@ -58,11 +65,6 @@ impl App {
         }
     }
 
-    /// The settings in a few words, for the main menu.
-    fn summary(&self) -> String {
-        format!("{} · {}", self.settings.quality, theme::current().name)
-    }
-
     fn search_screen(&mut self, source: Source) -> Result<()> {
         let mut query = String::new();
         let mut videos: Vec<Video> = Vec::new();
@@ -70,7 +72,7 @@ impl App {
 
         loop {
             if videos.is_empty() {
-                let q = fzf::prompt_query(source.name(), &query)?;
+                let q = fzf::prompt_query(&format!("Search {}", source.name()), &query)?;
                 if q.is_empty() {
                     continue;
                 }
@@ -101,7 +103,7 @@ impl App {
             };
             cursor = idx;
 
-            match self.video_actions(&videos[idx]) {
+            match self.video_actions(&videos, idx, &query) {
                 Ok(()) | Err(AppError::Back) => {}
                 Err(AppError::Quit) => return Err(AppError::Quit),
                 Err(e) => show_error(&e),
@@ -120,26 +122,28 @@ impl App {
     ) -> Result<usize> {
         let mut filter = String::new();
         loop {
+            let view = ListView::new(term::size());
+            let columns = view.video_columns();
             let mut args = vec![
                 "--delimiter=\t".to_string(),
                 "--with-nth=2".into(),
                 "--info=inline-right".into(),
-                "--prompt=Filter ❯ ".into(),
-                format!("--preview={}", preview::command(Kind::Search)),
-                PREVIEW_WINDOW.into(),
+                "--no-hscroll".into(),
+                "--ellipsis=".into(),
+                format!("--preview={}", preview::command(Kind::Search, view.indent)),
+                view.preview_window.clone(),
                 format!("--query={filter}"),
             ];
             args.extend(fzf::resize_bind());
             if cursor > 0 && cursor < videos.len() {
                 args.push(start_at(cursor));
             }
-            // The list pane, less the frame, padding and pointer.
-            let width = (term::size().0 * 55 / 100).saturating_sub(8);
             let res = fzf::run(FzfOpts {
-                title: format!("{} › {}", source.name(), clean_field(query)),
+                crumbs: vec![source.name().into(), clean_field(query)],
+                captions: columns.captions(),
                 hints: vec![("enter", "select"), ("tab", "load more"), ("esc", "new search")],
                 env: preview::rows_file(&video_rows(videos))?,
-                input: list_rows(videos, width),
+                input: list_rows(videos, &columns),
                 args,
                 expect: vec!["tab"],
                 print_query: true,
@@ -170,43 +174,51 @@ impl App {
         }
     }
 
-    /// Asks what to do with v and does it.
-    fn video_actions(&self, v: &Video) -> Result<()> {
-        let mut actions = vec![Item::detailed(
-            "watch",
-            &style::accent("▸"),
-            "Watch",
-            &format!("in mpv, {}", self.settings.quality),
-        )];
+    /// Asks what to do with videos[idx] and does it.
+    fn video_actions(&self, videos: &[Video], idx: usize, query: &str) -> Result<()> {
+        let v = &videos[idx];
+        let quality = self.settings.quality.as_str();
+        let mut actions = vec![Item::detailed("watch", "Watch", "opens in mpv", quality)];
         if !v.live {
             actions.push(Item::detailed(
                 "download",
-                &style::success("↓"),
                 "Download",
-                "pick a quality",
+                "keep it for offline",
+                "pick quality",
             ));
         }
-        actions.push(Item::detailed(
-            "listen",
-            &style::secondary("♪"),
-            "Listen",
-            "audio only, in the terminal",
-        ));
-        let header = format!(
-            "{}\n{}",
-            style::bold(&clean_field(&v.title)),
-            style::muted(&clean_field(&v.author))
-        );
-        match fzf::menu(v.source.name(), header, "back", &actions, "")?.as_str() {
+        actions.push(Item::detailed("listen", "Listen", "audio only, stays here", ""));
+
+        let mut menu = Menu {
+            crumbs: vec![v.source.name().into(), clean_field(query)],
+            back: "back",
+            items: &actions,
+            ..Default::default()
+        };
+        // Prompt, blank, list, padding, border, and a row to spare above.
+        let free = term::size()
+            .1
+            .saturating_sub(actions.len() + 5 + preview::POSTER_TEXT_ROWS);
+        let art = free.min(fzf::CARD_TEXT * 9 / 32);
+        if art >= 5 {
+            menu.preview = Some((
+                preview::poster_command(idx),
+                art + preview::POSTER_TEXT_ROWS,
+                preview::rows_file(&video_rows(videos))?,
+            ));
+        } else {
+            menu.banner = style::bold(&pad(&clean_field(&v.title), fzf::CARD_TEXT));
+        }
+        match menu.show()?.as_str() {
             "download" => {
                 let q = fzf::pick(
-                    "Download quality",
+                    vec!["Download".into(), "quality".into()],
                     &["1080p", "720p", "480p", "360p", "Audio"],
                     &self.settings.quality,
                 )?;
                 self.download(v, &q)
             }
-            "listen" => self.listen(v),
+            "listen" => self.listen(videos, idx),
             _ => self.watch(v),
         }
     }
@@ -224,15 +236,32 @@ impl App {
                 .enumerate()
                 .map(|(i, f)| format!("{i}\t{f}\n"))
                 .collect();
+            let view = ListView::new(term::size());
+            let name_width = view.text.saturating_sub(4 + 9 + 4).max(10);
             let list = files
                 .iter()
                 .enumerate()
-                .map(|(i, f)| format!("{i}\t{}\n", style::text(&preview::display_name(f))))
+                .map(|(i, f)| {
+                    let name = preview::display_name(f);
+                    let kind = pad(&preview::file_type(f), 4);
+                    let size = format!("{:>9}", preview::file_size(&dir.join(f)));
+                    format!(
+                        "{i}\t{}  {}  {}{}\n",
+                        style::text(&pad(&name, name_width)),
+                        style::bar(&kind),
+                        style::muted(&size),
+                        overflow(&name, name_width)
+                    )
+                })
                 .collect();
             let mut env = preview::rows_file(&rows)?;
             env.push((preview::DIR_ENV.into(), dir.to_string_lossy().into_owned()));
             let res = fzf::run(FzfOpts {
-                title: "Downloads".into(),
+                crumbs: vec!["Downloads".into()],
+                captions: captions(
+                    &format!("{}  type       size", pad("title", name_width)),
+                    view.text,
+                ),
                 hints: vec![("enter", "play"), ("esc", "back")],
                 env,
                 input: list,
@@ -240,9 +269,10 @@ impl App {
                     "--delimiter=\t".to_string(),
                     "--with-nth=2".into(),
                     "--info=inline-right".into(),
-                    "--prompt=Filter ❯ ".into(),
-                    format!("--preview={}", preview::command(Kind::Download)),
-                    PREVIEW_WINDOW.into(),
+                    "--no-hscroll".into(),
+                    "--ellipsis=".into(),
+                    format!("--preview={}", preview::command(Kind::Download, view.indent)),
+                    view.preview_window.clone(),
                 ]
                 .into_iter()
                 .chain(fzf::resize_bind())
@@ -265,22 +295,25 @@ impl App {
         let mut current = String::new();
         loop {
             let sb = if self.settings.sponsorblock { "on" } else { "off" };
+            let crumbs = |page: &str| vec!["Settings".to_string(), page.to_string()];
             let items = [
-                Item::detailed(
-                    "theme",
-                    &theme::current().swatch(),
-                    "Theme",
-                    theme::current().name,
-                ),
-                Item::detailed("quality", "         ", "Quality", &self.settings.quality),
-                Item::detailed("sponsorblock", "         ", "SponsorBlock", sb),
+                Item::detailed("theme", "Theme", "colours everywhere", theme::current().name),
+                Item::detailed("quality", "Quality", "for watching", &self.settings.quality),
+                Item::detailed("sponsorblock", "SponsorBlock", "skip sponsored parts", sb),
             ];
-            current = fzf::menu("Settings", String::new(), "back", &items, &current)?;
+            current = Menu {
+                crumbs: vec!["Settings".into()],
+                back: "back",
+                items: &items,
+                current: &current,
+                ..Default::default()
+            }
+            .show()?;
             match current.as_str() {
                 "quality" => {
                     let choices = quality_choices(&self.settings.quality);
                     let choices: Vec<&str> = choices.iter().map(String::as_str).collect();
-                    let q = match fzf::pick("Settings › Quality", &choices, &self.settings.quality) {
+                    let q = match fzf::pick(crumbs("quality"), &choices, &self.settings.quality) {
                         Err(AppError::Back) => continue, // Esc: back to Settings
                         other => other?,
                     };
@@ -290,9 +323,17 @@ impl App {
                     let now = theme::current().name;
                     let items: Vec<Item> = theme::THEMES
                         .iter()
-                        .map(|t| Item::new(t.name, choice(t.name, &t.swatch(), t.name == now)))
+                        .map(|t| Item::choice(t.name, &t.swatch(), t.name == now))
                         .collect();
-                    let name = match fzf::menu("Settings › Theme", String::new(), "back", &items, now) {
+                    let name = match (Menu {
+                        crumbs: crumbs("theme"),
+                        back: "back",
+                        items: &items,
+                        current: now,
+                        ..Default::default()
+                    })
+                    .show()
+                    {
                         Err(AppError::Back) => continue, // Esc: back to Settings
                         other => other?,
                     };
@@ -306,16 +347,6 @@ impl App {
             config::save(&self.settings).map_err(|e| format!("setting applied but not saved: {e}"))?;
         }
     }
-}
-
-/// The name in two rows of block letters.
-fn logo() -> String {
-    let row = |crab: &str, tube: &str| format!("{} {}", style::accent(crab), style::secondary(tube));
-    [
-        row("█▀▀ █▀█ ▄▀█ █▄▄", "▀█▀ █ █ █▄▄ █▀▀"),
-        row("█▄▄ █▀▄ █▀█ █▄█", " █  █▄█ █▄█ ██▄"),
-    ]
-    .join("\n")
 }
 
 /// The qualities offered in Settings, plus a custom one set in the config
@@ -339,27 +370,105 @@ fn search_videos(source: Source, query: &str, limit: usize) -> Result<Vec<Video>
     })
 }
 
-/// The rows fzf lists: the index, then aligned columns. Details come first so
-/// the title can run on: fzf cuts it to fit, yet still matches all of it.
-/// Narrow lists drop the views, then the channel (the preview has both).
-fn list_rows(videos: &[Video], width: usize) -> String {
+/// How a list and its preview share the terminal.
+struct ListView {
+    /// Columns for a row's text.
+    text: usize,
+    preview_window: String,
+    /// Columns between the list and a preview beside it.
+    indent: usize,
+}
+
+impl ListView {
+    /// The preview goes beside the list, or above it in a narrow terminal.
+    fn new((cols, _): (usize, usize)) -> Self {
+        // Less the margins, then the pointer, marker and a column fzf keeps free.
+        let inner = cols.saturating_sub(4);
+        if cols < 100 {
+            return ListView {
+                text: inner.saturating_sub(3),
+                preview_window: "--preview-window=up,50%,border-none".into(),
+                indent: 2,
+            };
+        }
+        let preview = cols * 37 / 100;
+        ListView {
+            text: inner.saturating_sub(preview + 3),
+            preview_window: format!("--preview-window=right,{preview},border-none"),
+            indent: 3,
+        }
+    }
+
+    fn video_columns(&self) -> Columns {
+        // Length and its gap always show; views and channel only with room.
+        let title = self.text.saturating_sub(8 + 2);
+        let views = if title >= 45 { 5 } else { 0 };
+        let channel = if title >= 55 { 16 } else { 0 };
+        let gaps = [views, channel].iter().filter(|&&w| w > 0).count() * 2;
+        Columns {
+            title: title.saturating_sub(views + channel + gaps).max(10),
+            channel,
+            views,
+            total: self.text,
+        }
+    }
+}
+
+/// Column widths of the results list; 0 leaves a column out.
+struct Columns {
+    title: usize,
+    channel: usize,
+    views: usize,
+    total: usize,
+}
+
+impl Columns {
+    fn captions(&self) -> String {
+        let mut row = format!("{:>8}  {}", "length", pad("title", self.title));
+        if self.channel > 0 {
+            let _ = write!(row, "  {}", pad("channel", self.channel));
+        }
+        if self.views > 0 {
+            let _ = write!(row, "  {:>w$}", "views", w = self.views);
+        }
+        captions(&row, self.total)
+    }
+}
+
+/// Column captions over a rule.
+fn captions(row: &str, width: usize) -> String {
+    format!("{}\n{}", style::muted(row), style::border(&"─".repeat(width)))
+}
+
+/// The full text again, far off the right edge, when a column cut it short:
+/// it can't be seen, but typing still finds it.
+fn overflow(s: &str, width: usize) -> String {
+    if pad(s, width).starts_with(s) {
+        String::new()
+    } else {
+        format!("{}{s}", " ".repeat(300))
+    }
+}
+
+/// The rows fzf lists: the index, then aligned columns.
+fn list_rows(videos: &[Video], c: &Columns) -> String {
     let mut b = String::new();
     for (i, v) in videos.iter().enumerate() {
-        let title = if v.title.is_empty() { &v.url } else { &v.title };
-        let time = format!("{:>8}", clean_field(&v.duration));
+        let title = clean_field(if v.title.is_empty() { &v.url } else { &v.title });
+        let author = clean_field(&v.author);
         let time = if v.live {
-            style::danger(&time)
+            style::danger("  ● LIVE")
         } else {
-            style::muted(&time)
+            style::muted(&format!("{:>8}", clean_field(&v.duration)))
         };
-        let _ = write!(b, "{i}\t{time}  ");
-        if width >= 80 {
-            let _ = write!(b, "{}  ", style::muted(&format!("{:>5}", short_count(&v.views))));
+        let _ = write!(b, "{i}\t{time}  {}", style::text(&pad(&title, c.title)));
+        if c.channel > 0 {
+            let _ = write!(b, "  {}", style::muted(&pad(&author, c.channel)));
         }
-        if width >= 60 {
-            let _ = write!(b, "{}  ", style::bar(&pad(&clean_field(&v.author), 16)));
+        if c.views > 0 {
+            let _ = write!(b, "  {}", style::muted(&format!("{:>5}", short_count(&v.views))));
         }
-        let _ = writeln!(b, "{}", style::text(&clean_field(title)));
+        let _ = writeln!(b, "{}{}", overflow(&title, c.title), overflow(&author, c.channel));
     }
     b
 }
@@ -468,18 +577,35 @@ mod tests {
     }
 
     #[test]
-    fn list_drops_columns_when_narrow() {
+    fn list_fits_its_columns() {
         let v = [Video {
-            title: "Title".into(),
+            title: "A title that is much too long to fit in any of these lists, by far".into(),
             author: "Channel".into(),
             views: "1,500 views".into(),
             ..Default::default()
         }];
-        let has = |w: usize, s: &str| list_rows(&v, w).contains(s);
-        assert!(has(100, "1.5K") && has(100, "Channel"));
-        assert!(!has(70, "1.5K") && has(70, "Channel"));
-        assert!(!has(40, "Channel") && has(40, "Title"));
-        assert_eq!(row_index(&list_rows(&v, 100), 1), Some(0));
+        for (cols, channel, views) in [
+            (200, true, true),
+            (120, true, true),
+            (70, false, true),
+            (40, false, false),
+        ] {
+            let view = ListView::new((cols, 40));
+            let c = view.video_columns();
+            assert_eq!((c.channel > 0, c.views > 0), (channel, views), "{cols}");
+            let used = 8
+                + 2
+                + c.title
+                + [c.channel, c.views]
+                    .iter()
+                    .filter(|w| **w > 0)
+                    .map(|w| w + 2)
+                    .sum::<usize>();
+            assert!(used <= view.text, "{cols}: {used} > {}", view.text);
+            let row = list_rows(&v, &c);
+            assert_eq!(row_index(&row, 1), Some(0));
+            assert!(row.contains("by far"), "the whole title stays searchable");
+        }
     }
 
     #[test]

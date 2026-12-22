@@ -160,7 +160,9 @@ mp.observe_property("time-pos", "number", function(_, pos)
     if not skipped[i] and pos >= s[1] and pos < s[2] - 0.3 then
       skipped[i] = true
       mp.commandv("seek", tostring(s[2]), "absolute")
-      mp.osd_message("Skipped " .. (labels[s[3]] or s[3]), 2)
+      local said = "Skipped " .. (labels[s[3]] or s[3])
+      mp.osd_message(said, 2)
+      mp.commandv("script-message", "crabtube-note", said) -- the Now Playing screen
       mp.msg.info("crabtube-sponsorblock: skipped " .. s[3] .. " " .. s[1] .. "-" .. s[2])
       return
     end

@@ -1,13 +1,14 @@
 //! Playback through mpv and downloads through yt-dlp.
 
 use crate::app::App;
-use crate::audioui::{self, AudioUi};
+use crate::audioui::{self, AudioUi, EXIT_NEXT, EXIT_STOP, Track};
 use crate::config::{expand_path, validate_quality};
 use crate::error::Result;
 use crate::media::{Source, Video};
 use crate::sponsorblock;
 use crate::term::{self, require_tools};
 use crate::theme::style;
+use crate::{preview, ui};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
@@ -36,31 +37,6 @@ pub fn sanitize_filename(s: &str) -> String {
         .collect()
 }
 
-/// What the playback screen shows.
-#[derive(Default)]
-pub struct NowPlaying<'a> {
-    pub label: &'a str,
-    pub title: &'a str,
-    pub channel: &'a str,
-    pub duration: &'a str,
-    pub published: &'a str,
-    /// Show the key help (audio playback with the seek and volume bars).
-    pub controls: bool,
-}
-
-impl<'a> NowPlaying<'a> {
-    fn for_video(label: &'a str, v: &'a Video) -> Self {
-        NowPlaying {
-            label,
-            title: &v.title,
-            channel: &v.author,
-            duration: &v.duration,
-            published: &v.published,
-            controls: false,
-        }
-    }
-}
-
 /// The mpv to run. On Windows mpv.exe is a GUI program that ignores the
 /// terminal's keys; mpv.com, installed beside it, is the wrapper that connects
 /// it to the terminal. A bare "mpv" would start mpv.exe.
@@ -72,38 +48,71 @@ fn mpv_program() -> &'static str {
     }
 }
 
-/// Shows the playback screen and runs mpv attached to the terminal, so mpv's
-/// own keys (q, space, arrows) work. Returns once mpv exits.
-pub fn play_mpv(np: NowPlaying, args: &[String]) -> Result<()> {
+/// How audio playback ended.
+#[derive(PartialEq)]
+enum Ended {
+    Finished,
+    Next,
+    Stopped,
+}
+
+/// Shows a playback screen and runs mpv, which opens its own window, until it
+/// is closed. mpv's own keys (q, space, arrows) work in the terminal too.
+fn play_video(track: &Track, args: &[String]) -> Result<()> {
     require_tools(&["mpv"])?;
     let _screen = term::enter_screen();
+    let (cols, rows) = term::size();
+    let width = cols.saturating_sub(4).min(70);
+    let left = " ".repeat(cols.saturating_sub(width) / 2);
 
-    print!("\n\n");
-    println!(
-        "   {}{}",
-        style::accent(&format!("{}: ", np.label)),
-        style::bold(np.title)
+    let mut lines = vec![ui::crumbs(&["crabtube", "watching"]), String::new()];
+    lines.extend(
+        ui::wrap(&track.title, width, 2)
+            .iter()
+            .map(|t| style::gradient(t)),
     );
-    for (k, v) in [
-        ("Channel:   ", np.channel),
-        ("Duration:  ", np.duration),
-        ("Published: ", np.published),
-    ] {
-        if !v.is_empty() {
-            println!("   {}{}", style::muted(k), style::text(v));
-        }
+    let about = [&track.channel, &track.duration, &track.details];
+    let about: Vec<&str> = about
+        .iter()
+        .map(|s| s.as_str())
+        .filter(|s| !s.is_empty())
+        .collect();
+    lines.push(style::muted(&ui::pad(&about.join(" · "), width)));
+    lines.push(String::new());
+    lines.push(ui::hints(&[("space", "pause"), ("←→", "seek"), ("q", "close")]));
+    print!("{}", "\n".repeat(rows.saturating_sub(lines.len()) / 2));
+    for l in lines {
+        println!("{left}{l}");
     }
-    if np.controls {
-        println!("   {}", style::muted(audioui::CONTROLS));
-    }
-    println!();
+    run_mpv(args, false).map(|_| ())
+}
 
+/// Shows the Now Playing screen and plays the audio in the terminal.
+fn play_audio(track: &Track, up_next: &[Track], mut args: Vec<String>) -> Result<Ended> {
+    require_tools(&["mpv"])?;
+    let _screen = term::enter_screen();
+    let ui = AudioUi::show(track, up_next);
+    if let Some(ui) = &ui {
+        args.insert(0, ui.mpv_arg());
+        // Its messages ("Volume: 95%") would push the screen around.
+        args.insert(0, "--osd-level=0".into());
+    }
+    Ok(match run_mpv(&args, ui.is_some())? {
+        Some(0) => Ended::Finished,
+        Some(EXIT_NEXT) => Ended::Next,
+        _ => Ended::Stopped,
+    })
+}
+
+/// Runs mpv attached to the terminal and returns its exit code.
+/// `status_line` shows mpv's status line, which draws the Now Playing screen.
+fn run_mpv(args: &[String], status_line: bool) -> Result<Option<i32>> {
     // mpv prints its explanation to a terminal we cannot rely on seeing, so
     // ask for a log file and read the error lines back if playback fails.
     let log = std::env::temp_dir().join(format!("crabtube-mpv-{}.log", std::process::id()));
-    // The seek and volume bars are mpv's status line: "error" alone hides it,
-    // and older mpv versions only draw it when stderr is a terminal.
-    let (levels, stderr) = if np.controls {
+    // "error" alone hides the status line, and older mpv versions only draw
+    // it when stderr is a terminal.
+    let (levels, stderr) = if status_line {
         ("--msg-level=all=error,statusline=status", Stdio::inherit())
     } else {
         ("--msg-level=all=error", Stdio::piped())
@@ -120,11 +129,29 @@ pub fn play_mpv(np: NowPlaying, args: &[String]) -> Result<()> {
     let logged = std::fs::read_to_string(&log).unwrap_or_default();
     let _ = std::fs::remove_file(&log);
     match out.status.code() {
-        Some(0) | Some(4) | None => Ok(()), // finished, quit by user, or signal
+        // Finished, quit by the user, or ended by a signal.
+        code @ (Some(0 | 4 | EXIT_STOP | EXIT_NEXT) | None) => Ok(code),
         _ => {
             let reasons = error_lines(&logged, &String::from_utf8_lossy(&out.stderr));
             Err(format!("mpv: {}{}{}", out.status, tail(&reasons, 6), hint(&reasons)).into())
         }
+    }
+}
+
+/// What the playback screens show for a search result.
+fn track(v: &Video) -> Track {
+    let details = [v.views.as_str(), v.published.as_str()];
+    Track {
+        title: v.title.clone(),
+        channel: v.author.clone(),
+        duration: v.duration.clone(),
+        details: details
+            .into_iter()
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · "),
+        cover: v.thumbnail_path.clone(),
+        live: v.live,
     }
 }
 
@@ -196,7 +223,7 @@ impl App {
         args.push(format!("--ytdl-format={format}"));
         let _skipper = self.sponsorblock(v, &mut args);
         args.push(v.url.clone());
-        play_mpv(NowPlaying::for_video("Playing", v), &args)
+        play_video(&track(v), &args)
     }
 
     /// Starts the SponsorBlock lookup when it is on, adding mpv's script
@@ -211,44 +238,49 @@ impl App {
         Some(skipper)
     }
 
-    pub fn listen(&self, v: &Video) -> Result<()> {
-        let format = if v.source == Source::YouTube {
-            "bestaudio[ext=m4a]/bestaudio"
-        } else {
-            "bestaudio/worst"
-        };
-        let mut args = ["--no-video".to_string(), format!("--ytdl-format={format}")].to_vec();
-        let _skipper = self.sponsorblock(v, &mut args);
-        let ui = AudioUi::new();
-        args.extend(ui.as_ref().map(AudioUi::mpv_arg));
-        args.push(v.url.clone());
-        let mut np = NowPlaying::for_video("Playing audio", v);
-        np.controls = ui.is_some();
-        play_mpv(np, &args)
+    /// Plays videos[idx] as audio, then the results after it, until stopped.
+    pub fn listen(&self, videos: &[Video], idx: usize) -> Result<()> {
+        let now = &videos[idx];
+        let mut queue = vec![now];
+        if !now.live {
+            queue.extend(videos[idx + 1..].iter().filter(|v| !v.live));
+        }
+        let tracks: Vec<Track> = queue.iter().map(|v| track(v)).collect();
+        for (i, v) in queue.iter().enumerate() {
+            let format = if v.source == Source::YouTube {
+                "bestaudio[ext=m4a]/bestaudio"
+            } else {
+                "bestaudio/worst"
+            };
+            let mut args = vec!["--no-video".to_string(), format!("--ytdl-format={format}")];
+            let _skipper = self.sponsorblock(v, &mut args);
+            args.push(v.url.clone());
+            if play_audio(&tracks[i], &tracks[i + 1..], args)? == Ended::Stopped {
+                break;
+            }
+        }
+        Ok(())
     }
 
     pub fn play_file(&self, path: &Path) -> Result<()> {
+        let name = path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
+        let track = Track {
+            title: preview::display_name(&name),
+            channel: "Downloads".into(),
+            details: format!("{} · {}", preview::file_type(&name), preview::file_size(path)),
+            cover: Some(preview::thumbnail_for(path)).filter(|p| p.is_file()),
+            ..Default::default()
+        };
+        let file = path.to_string_lossy().into_owned();
+        if audioui::is_audio_file(path) {
+            return play_audio(&track, &[], vec!["--no-video".into(), file]).map(|_| ());
+        }
         let mut args = Vec::new();
         if self.settings.fullscreen {
             args.push("--fs".to_string());
         }
-        let ui = if audioui::is_audio_file(path) {
-            AudioUi::new()
-        } else {
-            None
-        };
-        args.extend(ui.as_ref().map(AudioUi::mpv_arg));
-        args.push(path.to_string_lossy().into_owned());
-        let name = path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
-        play_mpv(
-            NowPlaying {
-                label: "Playing",
-                title: &name,
-                controls: ui.is_some(),
-                ..Default::default()
-            },
-            &args,
-        )
+        args.push(file);
+        play_video(&track, &args)
     }
 
     /// Saves v with yt-dlp, progress printed on the normal screen.

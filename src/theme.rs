@@ -111,24 +111,49 @@ pub fn names() -> Vec<&'static str> {
     THEMES.iter().map(|t| t.name).collect()
 }
 
-fn rgb(hex: &str) -> (u8, u8, u8) {
+pub type Rgb = (u8, u8, u8);
+
+pub fn rgb(hex: &str) -> Rgb {
     let h = hex.trim_start_matches('#');
     let p = |i: usize| u8::from_str_radix(h.get(i..i + 2).unwrap_or("ff"), 16).unwrap_or(255);
     (p(0), p(2), p(4))
 }
 
-fn paint(hex: &str, bold: bool, s: &str) -> String {
-    if std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty()) {
+/// The colour `f` of the way from a to b.
+pub fn mix(a: &str, b: &str, f: f64) -> Rgb {
+    let (a, b) = (rgb(a), rgb(b));
+    let m = |x: u8, y: u8| (x as f64 + (y as f64 - x as f64) * f).round() as u8;
+    (m(a.0, b.0), m(a.1, b.1), m(a.2, b.2))
+}
+
+/// Whether to use colour at all (https://no-color.org).
+pub fn colours_on() -> bool {
+    std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty())
+}
+
+pub fn paint_rgb((r, g, b): Rgb, bold: bool, s: &str) -> String {
+    if !colours_on() {
         return s.to_string();
     }
-    let (r, g, b) = rgb(hex);
     let b1 = if bold { "1;" } else { "" };
     format!("\x1b[{b1}38;2;{r};{g};{b}m{s}\x1b[0m")
 }
 
+/// s in one colour on a background of another.
+pub fn paint_on((r, g, b): Rgb, (br, bg, bb): Rgb, s: &str) -> String {
+    if !colours_on() {
+        return s.to_string();
+    }
+    format!("\x1b[38;2;{r};{g};{b};48;2;{br};{bg};{bb}m{s}\x1b[0m")
+}
+
+fn paint(hex: &str, bold: bool, s: &str) -> String {
+    paint_rgb(rgb(hex), bold, s)
+}
+
 /// Styled text helpers, one per role.
 pub mod style {
-    use super::{current, paint};
+    use super::{current, mix, paint, paint_rgb};
 
     pub fn text(s: &str) -> String {
         paint(current().text, false, s)
@@ -142,8 +167,14 @@ pub mod style {
     pub fn accent(s: &str) -> String {
         paint(current().accent, true, s)
     }
-    pub fn secondary(s: &str) -> String {
-        paint(current().secondary, true, s)
+    /// Bold, fading from the accent to the secondary colour.
+    pub fn gradient(s: &str) -> String {
+        let t = current();
+        let last = s.chars().count().saturating_sub(1).max(1) as f64;
+        s.chars()
+            .enumerate()
+            .map(|(i, c)| paint_rgb(mix(t.accent, t.secondary, i as f64 / last), true, &c.to_string()))
+            .collect()
     }
     pub fn border(s: &str) -> String {
         paint(current().border, false, s)

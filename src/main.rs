@@ -14,6 +14,7 @@ mod term;
 mod theme;
 mod thumb;
 mod twitch;
+mod ui;
 
 use clap::Parser;
 use config::Settings;
