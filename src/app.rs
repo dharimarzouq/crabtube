@@ -3,6 +3,7 @@
 use crate::config::{self, Settings, expand_path};
 use crate::error::{AppError, Result};
 use crate::fzf::{self, FzfOpts, Item, Menu, clean_field, start_at};
+use crate::links::Pool;
 use crate::media::{Source, Video};
 use crate::preview::{self, Kind};
 use crate::term::{self, notify, show_error};
@@ -15,6 +16,7 @@ const MEDIA_EXTS: &[&str] = &["mp4", "mkv", "webm", "avi", "m4a", "mp3", "opus"]
 
 pub struct App {
     pub settings: Settings,
+    pub links: Pool,
 }
 
 impl App {
@@ -81,6 +83,11 @@ impl App {
                     Ok(found) if !found.is_empty() => {
                         videos = found;
                         cursor = 0;
+                        // The likely picks: have them ready to play.
+                        self.links.clear();
+                        for v in videos.iter().filter(|v| !v.live).take(self.settings.preload) {
+                            self.fetch_links(v);
+                        }
                     }
                     Ok(_) => {
                         show_error(&"no results found".into());
@@ -106,7 +113,10 @@ impl App {
             match self.video_actions(&videos, idx, &query) {
                 Ok(()) | Err(AppError::Back) => {}
                 Err(AppError::Quit) => return Err(AppError::Quit),
-                Err(e) => show_error(&e),
+                Err(e) => {
+                    self.links.clear(); // they may be why it failed
+                    show_error(&e);
+                }
             }
         }
     }
@@ -177,6 +187,9 @@ impl App {
     /// Asks what to do with videos[idx] and does it.
     fn video_actions(&self, videos: &[Video], idx: usize, query: &str) -> Result<()> {
         let v = &videos[idx];
+        // Get a head start while the menu is up.
+        let links = self.fetch_links(v);
+        std::thread::spawn(crate::player::has_track_menus);
         let quality = self.settings.quality.as_str();
         let mut actions = vec![Item::detailed("watch", "Watch", "opens in mpv", quality)];
         if !v.live {
@@ -211,6 +224,7 @@ impl App {
         }
         match menu.show()?.as_str() {
             "download" => {
+                drop(links); // yt-dlp fetches its own
                 let q = fzf::pick(
                     vec!["Download".into(), "quality".into()],
                     &["1080p", "720p", "480p", "360p", "Audio"],
@@ -218,8 +232,8 @@ impl App {
                 )?;
                 self.download(v, &q)
             }
-            "listen" => self.listen(videos, idx),
-            _ => self.watch(v),
+            "listen" => self.listen(videos, idx, links),
+            _ => self.watch(v, links),
         }
     }
 
@@ -294,11 +308,20 @@ impl App {
     fn settings_screen(&mut self) -> Result<()> {
         let mut current = String::new();
         loop {
-            let sb = if self.settings.sponsorblock { "on" } else { "off" };
+            let on = |b: bool| if b { "on" } else { "off" };
+            let sb = on(self.settings.sponsorblock);
+            let fullscreen = on(self.settings.fullscreen);
+            let controls = if self.settings.modern_controls {
+                "modern"
+            } else {
+                "mpv"
+            };
             let crumbs = |page: &str| vec!["Settings".to_string(), page.to_string()];
             let items = [
                 Item::detailed("theme", "Theme", "colours everywhere", theme::current().name),
                 Item::detailed("quality", "Quality", "for watching", &self.settings.quality),
+                Item::detailed("fullscreen", "Fullscreen", "open videos fullscreen", fullscreen),
+                Item::detailed("controls", "Controls", "buttons in the video player", controls),
                 Item::detailed("sponsorblock", "SponsorBlock", "skip sponsored parts", sb),
             ];
             current = Menu {
@@ -342,6 +365,8 @@ impl App {
                     }
                     self.settings.theme = name;
                 }
+                "fullscreen" => self.settings.fullscreen = !self.settings.fullscreen,
+                "controls" => self.settings.modern_controls = !self.settings.modern_controls,
                 _ => self.settings.sponsorblock = !self.settings.sponsorblock,
             }
             config::save(&self.settings).map_err(|e| format!("setting applied but not saved: {e}"))?;

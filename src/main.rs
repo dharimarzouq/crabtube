@@ -3,8 +3,10 @@
 mod app;
 mod audioui;
 mod config;
+mod controls;
 mod error;
 mod fzf;
+mod links;
 mod media;
 mod player;
 mod preview;
@@ -37,6 +39,10 @@ struct Cli {
     #[arg(short = 'l', long, value_name = "N")]
     search_limit: Option<usize>,
 
+    /// YouTube results to have ready to play, 0 for none [default: 3]
+    #[arg(long, value_name = "N", value_parser = clap::value_parser!(u8).range(0..=8))]
+    preload: Option<u8>,
+
     /// Video quality: <height>p (e.g. 1080p, 720p) or Audio [default: 720p]
     #[arg(short, long, value_parser = config::validate_quality)]
     quality: Option<String>,
@@ -45,9 +51,13 @@ struct Cli {
     #[arg(short, long, value_parser = clap::builder::PossibleValuesParser::new(theme::names()))]
     theme: Option<String>,
 
-    /// Start mpv in fullscreen (--fullscreen=false for a window) [default: true]
+    /// Start videos in fullscreen [default: false]
     #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true")]
     fullscreen: Option<bool>,
+
+    /// Modern video controls (--modern-controls=false for mpv's own) [default: true]
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true")]
+    modern_controls: Option<bool>,
 
     /// Skip sponsor segments with SponsorBlock (--sponsorblock=false to turn off) [default: true]
     #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true")]
@@ -82,6 +92,12 @@ fn resolve(cli: Cli) -> Result<Settings, String> {
             .or(file.search_limit)
             .unwrap_or(config::DEFAULT_SEARCH_LIMIT)
             .max(1),
+        preload: cli
+            .preload
+            .map(usize::from)
+            .or(file.preload)
+            .unwrap_or(config::DEFAULT_PRELOAD)
+            .min(links::KEPT),
         quality,
         downloads_path: cli
             .downloads_path
@@ -91,7 +107,8 @@ fn resolve(cli: Cli) -> Result<Settings, String> {
             .theme
             .or(file.theme)
             .unwrap_or_else(|| config::DEFAULT_THEME.to_string()),
-        fullscreen: cli.fullscreen.or(file.fullscreen).unwrap_or(true),
+        fullscreen: cli.fullscreen.or(file.fullscreen).unwrap_or(false),
+        modern_controls: cli.modern_controls.or(file.modern_controls).unwrap_or(true),
         sponsorblock: cli.sponsorblock.or(file.sponsorblock).unwrap_or(true),
         sponsorblock_categories,
         config_path,
@@ -106,8 +123,14 @@ fn run() -> Result<(), String> {
         settings.theme = theme::current().name.to_string();
     }
     term::guard_terminal();
-    let result = app::App { settings }.run().map_err(|e| e.to_string());
+    let result = app::App {
+        settings,
+        links: Default::default(),
+    }
+    .run()
+    .map_err(|e| e.to_string());
     preview::cleanup();
+    links::cleanup();
     result
 }
 
@@ -116,6 +139,10 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.get(1).map(String::as_str) == Some(preview::ARG) {
         std::process::exit(preview::run(&args[2..]));
+    }
+    // mpv asks it for a video's links.
+    if links::asked() {
+        std::process::exit(links::answer(&args[1..]));
     }
     if let Err(e) = run() {
         eprintln!("error: {e}");

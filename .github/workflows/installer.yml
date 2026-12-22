@@ -62,6 +62,12 @@ jobs:
             if (-not $cmd) { throw "$tool is not on PATH" }
             Write-Host "$tool -> $($cmd.Source)"
           }
+          $lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'CrabTube.lnk'
+          if (Get-Command wt -ErrorAction SilentlyContinue) {
+            if (-not (Test-Path $lnk)) { throw 'No Start menu shortcut' }
+            $s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
+            Write-Host "Shortcut: $($s.TargetPath) $($s.Arguments)"
+          } else { Write-Host 'No Windows Terminal here, so no shortcut to check' }
           crabtube --version
           fzf --version
           if ($LASTEXITCODE -ne 0) { throw 'fzf failed' }
