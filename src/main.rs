@@ -39,7 +39,7 @@ struct Cli {
     #[arg(short = 'l', long, value_name = "N")]
     search_limit: Option<usize>,
 
-    /// YouTube results to have ready to play, 0 for none [default: 3]
+    /// YouTube results to have ready to play, 0 for none [default: 1]
     #[arg(long, value_name = "N", value_parser = clap::value_parser!(u8).range(0..=8))]
     preload: Option<u8>,
 

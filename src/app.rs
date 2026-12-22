@@ -83,7 +83,7 @@ impl App {
                     Ok(found) if !found.is_empty() => {
                         videos = found;
                         cursor = 0;
-                        // The likely picks: have them ready to play.
+                        // The likely pick: have it ready to play.
                         self.links.clear();
                         for v in videos.iter().filter(|v| !v.live).take(self.settings.preload) {
                             self.fetch_links(v);
@@ -114,7 +114,7 @@ impl App {
                 Ok(()) | Err(AppError::Back) => {}
                 Err(AppError::Quit) => return Err(AppError::Quit),
                 Err(e) => {
-                    self.links.clear(); // they may be why it failed
+                    self.links.failed(&e.to_string());
                     show_error(&e);
                 }
             }

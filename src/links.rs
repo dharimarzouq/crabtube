@@ -1,16 +1,19 @@
 //! Fetches a YouTube video's stream links ahead of time.
 //!
 //! yt-dlp takes a few seconds to get them, so it is started for the first
-//! search results, when a video's menu opens, and for the next track while one
+//! search result, when a video's menu opens, and for the next track while one
 //! is playing.
 //!
 //! mpv normally runs yt-dlp itself. When the links are ready it is told to run
 //! CrabTube in yt-dlp's place, which answers at once from the saved file.
+//!
+//! Once YouTube suspects a bot, nothing more is fetched ahead of time: more
+//! requests would only keep it suspicious.
 
 use crate::media::{Source, Video};
 use crate::term;
 use serde_json::Value;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::fs::File;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -68,7 +71,16 @@ pub type Shared = Rc<RefCell<Links>>;
 
 /// The links fetched so far, oldest first, by video and formats.
 #[derive(Default)]
-pub struct Pool(RefCell<Vec<(String, Shared)>>);
+pub struct Pool {
+    kept: RefCell<Vec<(String, Shared)>>,
+    refused: Cell<bool>,
+}
+
+/// Whether yt-dlp's error says that YouTube suspects a bot.
+pub fn is_bot_check(error: &str) -> bool {
+    let e = error.to_lowercase();
+    e.contains("not a bot") || e.contains("http error 429")
+}
 
 impl Pool {
     /// v's links: the ones already fetched or on their way, or else a new
@@ -83,12 +95,16 @@ impl Pool {
 
     fn get_with(&self, program: &str, formats: &str, url: &str) -> Option<Shared> {
         let key = format!("{formats} {url}");
-        let mut pool = self.0.borrow_mut();
+        self.look_for_refusals();
+        let mut pool = self.kept.borrow_mut();
         if let Some(i) = pool.iter().position(|(k, _)| *k == key) {
             if pool[i].1.borrow_mut().usable() {
                 return Some(pool[i].1.clone());
             }
             pool.remove(i);
+        }
+        if self.refused.get() {
+            return None;
         }
         let links = Rc::new(RefCell::new(Links::start(program, formats, url)?));
         if pool.len() >= KEPT {
@@ -100,7 +116,22 @@ impl Pool {
 
     /// Lets go of everything, stopping what is still being fetched.
     pub fn clear(&self) {
-        self.0.borrow_mut().clear();
+        self.look_for_refusals();
+        self.kept.borrow_mut().clear();
+    }
+
+    /// Takes note of why a video didn't play.
+    pub fn failed(&self, error: &str) {
+        if is_bot_check(error) {
+            self.refused.set(true);
+        }
+        self.clear(); // they may be why it failed
+    }
+
+    fn look_for_refusals(&self) {
+        if self.kept.borrow().iter().any(|(_, l)| l.borrow_mut().refused()) {
+            self.refused.set(true);
+        }
     }
 }
 
@@ -109,6 +140,7 @@ impl Pool {
 pub struct Links {
     child: Child,
     file: PathBuf,
+    errors: PathBuf,
     started: Instant,
 }
 
@@ -123,25 +155,34 @@ impl Links {
         !failed && self.started.elapsed() < FRESH
     }
 
+    fn refused(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(Some(s)) if !s.success())
+            && std::fs::read(&self.errors).is_ok_and(|e| is_bot_check(&String::from_utf8_lossy(&e)))
+    }
+
     fn start(program: &str, formats: &str, url: &str) -> Option<Self> {
         static COUNT: AtomicUsize = AtomicUsize::new(0);
         let n = COUNT.fetch_add(1, Ordering::Relaxed);
         let file = std::env::temp_dir().join(format!("{}{n}.json", prefix()));
+        let errors = file.with_extension("log");
+        let stderr = File::create(&errors).map_or_else(|_| Stdio::null(), Stdio::from);
         let child = Command::new(program)
             .args(yt_dlp_args(formats))
             .arg(url)
             .stdin(Stdio::null())
             .stdout(File::create(&file).ok()?)
-            .stderr(Stdio::null())
+            .stderr(stderr)
             .spawn();
         match child {
             Ok(child) => Some(Links {
                 child,
                 file,
+                errors,
                 started: Instant::now(),
             }),
             Err(_) => {
                 let _ = std::fs::remove_file(&file);
+                let _ = std::fs::remove_file(&errors);
                 None
             }
         }
@@ -180,6 +221,7 @@ impl Drop for Links {
         let _ = self.child.kill();
         let _ = self.child.wait();
         let _ = std::fs::remove_file(&self.file);
+        let _ = std::fs::remove_file(&self.errors);
     }
 }
 
@@ -304,11 +346,42 @@ mod tests {
         for i in 0..KEPT {
             pool.get_with("true", "f", &i.to_string()).unwrap();
         }
-        assert_eq!(pool.0.borrow().len(), KEPT);
+        assert_eq!(pool.kept.borrow().len(), KEPT);
         assert!(a.borrow().file.exists());
         let file = a.borrow().file.clone();
         drop(a);
         assert!(!file.exists());
+    }
+
+    #[test]
+    fn stops_when_youtube_suspects_a_bot() {
+        use std::os::unix::fs::PermissionsExt;
+        let script = std::env::temp_dir().join(format!("crabtube-bot-{}", std::process::id()));
+        std::fs::write(
+            &script,
+            "#!/bin/sh\necho 'ERROR: Sign in to confirm you\u{2019}re not a bot' >&2\nexit 1\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let pool = Pool::default();
+        let good = pool.get_with("true", "f", "good").unwrap();
+        good.borrow_mut().ready(Choice::Watch).unwrap();
+        // An ordinary failure doesn't stop it.
+        let bad = pool.get_with("false", "f", "gone").unwrap();
+        assert!(bad.borrow_mut().ready(Choice::Watch).is_none());
+        let bot = pool.get_with(script.to_str().unwrap(), "f", "bot").unwrap();
+        assert!(bot.borrow_mut().ready(Choice::Watch).is_none());
+        std::fs::remove_file(&script).unwrap();
+        assert!(pool.get_with("true", "f", "new").is_none());
+        // What already arrived still works, and a new search changes nothing.
+        assert!(pool.get_with("true", "f", "good").is_some());
+        pool.clear();
+        assert!(pool.get_with("true", "f", "new").is_none());
+
+        // The same when it was mpv that ran into it.
+        let pool = Pool::default();
+        pool.failed("mpv: exit code: 2\nSign in to confirm you?re not a bot");
+        assert!(pool.get_with("true", "f", "new").is_none());
     }
 
     #[test]
