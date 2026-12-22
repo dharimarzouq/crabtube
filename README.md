@@ -307,10 +307,13 @@ it needs no API key.
 ## Releasing
 
 Bump `version` in `Cargo.toml` and push to `main`. The Release workflow
-notices the new version, builds Windows, Linux and macOS binaries and publishes
-them as release `v<version>`, which is what the Windows installer downloads.
-If that release already exists it does nothing. You can also start it by hand
-(**Actions → Release → Run workflow**) or by pushing a `v*` tag.
+notices the new version, builds Windows and Linux binaries and publishes them as
+release `v<version>`, which is what the Windows installer downloads. The macOS
+binary is added when it's ready. If GitHub can't find a Mac to build it on, use
+**Re-run failed jobs** on that run.
+
+If the release already exists the workflow does nothing. You can also start it
+by hand (**Actions → Release → Run workflow**) or by pushing a `v*` tag.
 
 ## License
 
