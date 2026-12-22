@@ -48,12 +48,12 @@ the whole title, even the part that's cut off.
 Videos open in their own window. Point at the seek bar to see the time you'd jump
 to. The volume slider, speed and fullscreen are along the bottom.
 
-![A video playing, with its title, a seek bar showing the time under the pointer, audio track, subtitle and volume controls, 10-second skip buttons, speed and fullscreen](docs/images/player.png)
+![A video playing, with its title, a seek bar showing the time under the pointer, audio track, subtitle and volume controls, 10-second skip buttons, speed and fullscreen](docs/images/player.jpg)
 
 Click the subtitle button to pick a language, or the one beside it for audio
 tracks.
 
-![A list of subtitles over the video: English, French and Spanish](docs/images/subtitles.png)
+![A list of subtitles over the video: English, French and Spanish](docs/images/subtitles.jpg)
 
 ### Now Playing
 
