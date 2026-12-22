@@ -67,6 +67,7 @@ Blender Studio, CC BY 4.0.</sub>
 | fzf     | menus and lists (required)                    |
 | mpv     | playback                                      |
 | yt-dlp  | downloads, and mpv's YouTube streaming        |
+| deno    | yt-dlp needs it to get working YouTube links  |
 | ffmpeg  | optional: merges video and audio on download  |
 | chafa   | optional: slightly sharper thumbnails         |
 
@@ -91,13 +92,14 @@ irm https://raw.githubusercontent.com/dharimarzouq/crabtube/main/install.ps1 | i
 ```
 
 It installs [Scoop](https://scoop.sh) if you don't have it, uses it to install
-whichever of fzf, yt-dlp, ffmpeg and mpv are missing, then puts `crabtube.exe`
+whichever of fzf, yt-dlp, deno, ffmpeg and mpv are missing, then puts `crabtube.exe`
 in `%LOCALAPPDATA%\Programs\crabtube` and adds it to your PATH. Nothing needs
-administrator rights. Run the same line again to update CrabTube.
+administrator rights. Run the same line again to update CrabTube and the tools
+Scoop installed that YouTube changes tend to break (yt-dlp, deno and mpv).
 [`install.ps1`](install.ps1) is short if you'd like to read it first.
 
 To uninstall, delete `%LOCALAPPDATA%\Programs\crabtube`, remove it from your
-user PATH, and, if you want, run `scoop uninstall fzf yt-dlp ffmpeg mpv`.
+user PATH, and, if you want, run `scoop uninstall fzf yt-dlp deno ffmpeg mpv`.
 
 Prefer to do it by hand? Download `crabtube-windows-x86_64.zip` from the
 [latest release](https://github.com/dharimarzouq/crabtube/releases/latest),
@@ -105,7 +107,7 @@ then:
 
 ```powershell
 scoop bucket add extras   # mpv lives here
-scoop install fzf yt-dlp ffmpeg extras/mpv
+scoop install fzf yt-dlp deno ffmpeg extras/mpv
 ```
 
 Use **Windows Terminal**, the default on Windows 11. The old console window
@@ -161,6 +163,12 @@ While listening, keys go to the terminal:
 
 When a track ends, the next search result plays. Live streams are left out of
 the queue.
+
+### If a video won't play
+
+"HTTP error 403" means YouTube refused the stream, usually because yt-dlp or
+mpv is out of date or Deno is missing. On Windows, run the install line again.
+Elsewhere, update yt-dlp and mpv and install [Deno](https://deno.com).
 
 ## Configuration
 

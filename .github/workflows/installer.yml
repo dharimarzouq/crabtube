@@ -38,6 +38,8 @@ jobs:
           $out = Get-Content -Raw install.ps1 | Invoke-Expression *>&1 | Out-String
           Write-Host $out
           if ($out -notmatch 'are already installed') { throw 'Second run tried to install tools again' }
+          if ($out -notmatch 'Updating yt-dlp, deno, mpv') { throw 'Second run did not update the tools' }
+          if ($out -match 'Could not update') { throw 'Second run failed to update the tools' }
           if ($out -match 'Still missing') { throw 'Second run reported missing tools' }
           if ($out -match 'Installing Scoop') { throw 'Second run tried to reinstall Scoop' }
 
@@ -55,7 +57,7 @@ jobs:
           if ($hits.Count -ne 1) { throw "Install dir is on the user Path $($hits.Count) times, expected once" }
           # A new shell sees the updated user Path, like a new terminal would.
           $env:PATH = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
-          foreach ($tool in 'crabtube', 'fzf', 'yt-dlp', 'ffmpeg', 'mpv') {
+          foreach ($tool in 'crabtube', 'fzf', 'yt-dlp', 'deno', 'ffmpeg', 'mpv') {
             $cmd = Get-Command $tool -ErrorAction SilentlyContinue
             if (-not $cmd) { throw "$tool is not on PATH" }
             Write-Host "$tool -> $($cmd.Source)"
