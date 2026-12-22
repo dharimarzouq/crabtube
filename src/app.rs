@@ -3,7 +3,6 @@
 use crate::config::{self, Settings, expand_path};
 use crate::error::{AppError, Result};
 use crate::fzf::{self, FzfOpts, Item, Menu, clean_field, start_at};
-use crate::links::Links;
 use crate::media::{Source, Video};
 use crate::preview::{self, Kind};
 use crate::term::{self, notify, show_error};
@@ -179,7 +178,8 @@ impl App {
     fn video_actions(&self, videos: &[Video], idx: usize, query: &str) -> Result<()> {
         let v = &videos[idx];
         // Get a head start while the menu is up.
-        let links = Links::fetch(v);
+        let links = self.fetch_links(v);
+        std::thread::spawn(crate::player::has_track_menus);
         let quality = self.settings.quality.as_str();
         let mut actions = vec![Item::detailed("watch", "Watch", "opens in mpv", quality)];
         if !v.live {

@@ -125,6 +125,10 @@ fn main() {
     if args.get(1).map(String::as_str) == Some(preview::ARG) {
         std::process::exit(preview::run(&args[2..]));
     }
+    // mpv asks it for a video's links.
+    if links::asked() {
+        std::process::exit(links::answer(&args[1..]));
+    }
     if let Err(e) = run() {
         eprintln!("error: {e}");
         std::process::exit(1);

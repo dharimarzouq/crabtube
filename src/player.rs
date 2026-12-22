@@ -5,7 +5,7 @@ use crate::audioui::{self, AudioUi, EXIT_NEXT, EXIT_STOP, Track};
 use crate::config::{expand_path, validate_quality};
 use crate::error::Result;
 use crate::fzf::clean_field;
-use crate::links::Links;
+use crate::links::{Choice, Links, Ready};
 use crate::media::{Source, Video};
 use crate::sponsorblock;
 use crate::term::{self, require_tools};
@@ -26,6 +26,9 @@ pub fn quality_format(q: &str) -> String {
     }
     "best".into()
 }
+
+/// What Listen plays from YouTube.
+const LISTEN_FORMAT: &str = "bestaudio[ext=m4a]/bestaudio";
 
 /// Converts a video title into a filesystem-safe filename.
 pub fn sanitize_filename(s: &str) -> String {
@@ -61,7 +64,7 @@ enum Ended {
 
 /// Shows a playback screen and runs mpv, which opens its own window, until it
 /// is closed. mpv's own keys (q, space, arrows) work in the terminal too.
-fn play_video(track: &Track, mut args: Vec<String>, mut links: Option<Links>) -> Result<()> {
+fn play_video(track: &Track, args: Vec<String>, mut links: Option<Links>) -> Result<()> {
     require_tools(&["mpv"])?;
     let _screen = term::enter_screen();
     let (cols, rows) = term::size();
@@ -87,8 +90,8 @@ fn play_video(track: &Track, mut args: Vec<String>, mut links: Option<Links>) ->
     for l in lines {
         println!("{left}{l}");
     }
-    args.extend(links.as_mut().and_then(Links::mpv_arg));
-    run_mpv(&args, false).map(|_| ())
+    let ready = links.as_mut().and_then(|l| l.ready(Choice::Watch));
+    run_mpv(&args, ready, false).map(|_| ())
 }
 
 /// Shows the Now Playing screen and plays the audio in the terminal.
@@ -106,8 +109,8 @@ fn play_audio(
         // Its messages ("Volume: 95%") would push the screen around.
         args.insert(0, "--osd-level=0".into());
     }
-    args.extend(links.as_mut().and_then(Links::mpv_arg));
-    Ok(match run_mpv(&args, ui.is_some())? {
+    let ready = links.as_mut().and_then(|l| l.ready(Choice::Listen));
+    Ok(match run_mpv(&args, ready, ui.is_some())? {
         Some(0) => Ended::Finished,
         Some(EXIT_NEXT) => Ended::Next,
         _ => Ended::Stopped,
@@ -116,7 +119,7 @@ fn play_audio(
 
 /// Runs mpv attached to the terminal and returns its exit code.
 /// `status_line` shows mpv's status line, which draws the Now Playing screen.
-fn run_mpv(args: &[String], status_line: bool) -> Result<Option<i32>> {
+fn run_mpv(args: &[String], links: Option<Ready>, status_line: bool) -> Result<Option<i32>> {
     // mpv prints its explanation to a terminal we cannot rely on seeing, so
     // ask for a log file and read the error lines back if playback fails.
     let log = std::env::temp_dir().join(format!("crabtube-mpv-{}.log", std::process::id()));
@@ -127,7 +130,10 @@ fn run_mpv(args: &[String], status_line: bool) -> Result<Option<i32>> {
     } else {
         ("--msg-level=all=error", Stdio::piped())
     };
+    let Ready { args: extra, env } = links.unwrap_or_default();
     let out = Command::new(mpv_program())
+        .envs(env)
+        .args(extra)
         .arg(levels)
         .arg(format!("--log-file={}", log.display()))
         .args(args)
@@ -230,7 +236,7 @@ fn tail(s: &str, n: usize) -> String {
 
 /// Whether the installed mpv has the track menus the modern controls open
 /// (0.40 and later).
-fn has_track_menus() -> bool {
+pub fn has_track_menus() -> bool {
     static NEW: OnceLock<bool> = OnceLock::new();
     *NEW.get_or_init(|| {
         let out = Command::new(mpv_program()).arg("--version").output();
@@ -246,6 +252,11 @@ fn mpv_version(s: &str) -> Option<(u32, u32)> {
 }
 
 impl App {
+    /// Starts getting v's links, for whichever of Watch and Listen is chosen.
+    pub fn fetch_links(&self, v: &Video) -> Option<Links> {
+        Links::fetch(v, &quality_format(&self.settings.quality), LISTEN_FORMAT)
+    }
+
     /// How the video window looks.
     fn window_args(&self) -> Vec<String> {
         controls::mpv_args(self.settings.modern_controls && has_track_menus())
@@ -292,14 +303,14 @@ impl App {
         let tracks: Vec<Track> = queue.iter().map(|v| track(v)).collect();
         for (i, v) in queue.iter().enumerate() {
             let format = if v.source == Source::YouTube {
-                "bestaudio[ext=m4a]/bestaudio"
+                LISTEN_FORMAT
             } else {
                 "bestaudio/worst"
             };
             let mut args = vec!["--no-video".to_string(), format!("--ytdl-format={format}")];
             let _skipper = self.sponsorblock(v, &mut args);
             args.push(v.url.clone());
-            let now = std::mem::replace(&mut links, queue.get(i + 1).and_then(|v| Links::fetch(v)));
+            let now = std::mem::replace(&mut links, queue.get(i + 1).and_then(|v| self.fetch_links(v)));
             if play_audio(&tracks[i], &tracks[i + 1..], args, now)? == Ended::Stopped {
                 break;
             }
