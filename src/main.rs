@@ -8,6 +8,7 @@ mod fzf;
 mod media;
 mod player;
 mod preview;
+mod quotes;
 mod scrape;
 mod sponsorblock;
 mod term;

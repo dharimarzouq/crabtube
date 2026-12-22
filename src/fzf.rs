@@ -237,6 +237,9 @@ impl Item {
     }
 }
 
+/// The command, its height, and its environment.
+pub type MenuPreview = (String, usize, Vec<(String, String)>);
+
 /// A centred menu.
 #[derive(Default)]
 pub struct Menu<'a> {
@@ -247,8 +250,8 @@ pub struct Menu<'a> {
     pub items: &'a [Item],
     /// The key of the row to start on.
     pub current: &'a str,
-    /// A preview above the menu: the command, its height, its environment.
-    pub preview: Option<(String, usize, Vec<(String, String)>)>,
+    /// A preview above the menu.
+    pub preview: Option<MenuPreview>,
 }
 
 impl Menu<'_> {

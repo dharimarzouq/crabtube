@@ -1,5 +1,6 @@
 //! Drawing helpers shared by the menus, the previews and the player screen.
 
+use crate::quotes::{self, Quote};
 use crate::theme::{self, style};
 use std::fmt::Write;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
@@ -26,24 +27,45 @@ const WORDMARK: [&str; 3] = [
     "▀█▄▄▄ ██ ██ ██ ██ ██▄█▀   ██   ▀█▄█▀ ██▄█▀ ██▄▄▄",
 ];
 
-/// The crab and the name, `width` columns wide at most: the crab goes first
-/// when space is short, then the block letters.
+/// The crab, the name and a quote, `width` columns wide at most: the crab
+/// goes first when space is short, then the block letters and the quote.
 pub fn logo(width: usize) -> String {
     let word = WORDMARK[0].width();
     if width < word {
         return style::gradient("CRABTUBE");
     }
-    let mut side = vec![String::new()];
-    side.extend(WORDMARK.map(style::gradient));
-    side.push(style::muted("videos and live streams, from your terminal"));
+    let mut side: Vec<String> = WORDMARK.map(style::gradient).into();
     side.push(String::new());
+    side.extend(quote_lines(quotes::current(), word));
     if width < CRAB[0].len() + 4 + word {
-        return side[1..5].join("\n");
+        return side.join("\n");
     }
-    (0..6)
-        .map(|r| format!("{}    {}", crab_row(r), side[r]))
+    let blank = " ".repeat(CRAB[0].len());
+    (0..side.len().max(CRAB.len() / 2))
+        .map(|r| {
+            let crab = if r < CRAB.len() / 2 {
+                crab_row(r)
+            } else {
+                blank.clone()
+            };
+            format!("{crab}    {}", side.get(r).map_or("", String::as_str))
+        })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// The words, then who said them and when, like a chapter title.
+fn quote_lines(q: &Quote, width: usize) -> Vec<String> {
+    let mut lines: Vec<String> = wrap(&format!("“{}”", q.text), width, 2)
+        .iter()
+        .map(|l| style::text(l))
+        .collect();
+    lines.push(format!(
+        "{}{}",
+        style::warning(&format!("— {}", q.who.to_uppercase())),
+        style::muted(&format!("  ·  {}", q.when))
+    ));
+    lines
 }
 
 fn crab_row(row: usize) -> String {
@@ -165,8 +187,18 @@ mod tests {
     fn logo_art_is_even() {
         assert!(CRAB.iter().all(|r| r.len() == CRAB[0].len()));
         assert!(WORDMARK.iter().all(|r| r.width() == WORDMARK[0].width()));
-        assert_eq!(logo(100).lines().count(), 6);
-        assert_eq!(logo(60).lines().count(), 4);
+        assert!(logo(100).lines().count() >= 6);
+        assert!(!logo(60).contains(&crab_row(2)));
         assert_eq!(logo(20).lines().count(), 1);
+    }
+
+    #[test]
+    fn quotes_fit_beside_the_crab() {
+        let width = WORDMARK[0].width();
+        for q in quotes::QUOTES {
+            let lines = wrap(&format!("“{}”", q.text), width, 2);
+            assert!(!lines.last().unwrap().ends_with('…'), "too long: {}", q.text);
+            assert!(q.who.width() + q.when.width() + 7 <= width, "{}", q.who);
+        }
     }
 }
