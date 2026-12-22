@@ -30,6 +30,8 @@ const PATIENCE: Duration = Duration::from_secs(20);
 /// which of the formats in it to use.
 const FILE_ENV: &str = "CRABTUBE_LINKS";
 const CHOICE_ENV: &str = "CRABTUBE_LINKS_CHOICE";
+/// Set if the links were asked for over IPv4, and so only work over it.
+const IPV4_ENV: &str = "CRABTUBE_LINKS_IPV4";
 
 /// Which of the two formats that were fetched to play.
 #[derive(Clone, Copy)]
@@ -46,8 +48,8 @@ pub struct Ready {
 }
 
 /// The arguments mpv gives yt-dlp, so that the answer is what it expects.
-fn yt_dlp_args(format: &str) -> Vec<&str> {
-    vec![
+fn yt_dlp_args(format: &str, ipv4: bool) -> Vec<&str> {
+    let mut args = vec![
         "--no-warnings",
         "-J",
         "--flat-playlist",
@@ -59,8 +61,12 @@ fn yt_dlp_args(format: &str) -> Vec<&str> {
         "all",
         "--write-srt",
         "--no-playlist",
-        "--",
-    ]
+    ];
+    if ipv4 {
+        args.push("--force-ipv4");
+    }
+    args.push("--");
+    args
 }
 
 /// How many videos' links to hold on to.
@@ -86,15 +92,15 @@ impl Pool {
     /// v's links: the ones already fetched or on their way, or else a new
     /// fetch. None if this isn't the kind of video it helps with. The formats
     /// are the ones Watch and Listen would ask for.
-    pub fn get(&self, v: &Video, watch: &str, listen: &str) -> Option<Shared> {
+    pub fn get(&self, v: &Video, watch: &str, listen: &str, ipv4: bool) -> Option<Shared> {
         if v.live || v.source != Source::YouTube || !term::on_path("yt-dlp") {
             return None;
         }
-        self.get_with("yt-dlp", &format!("{watch},{listen}"), &v.url)
+        self.get_with("yt-dlp", &format!("{watch},{listen}"), ipv4, &v.url)
     }
 
-    fn get_with(&self, program: &str, formats: &str, url: &str) -> Option<Shared> {
-        let key = format!("{formats} {url}");
+    fn get_with(&self, program: &str, formats: &str, ipv4: bool, url: &str) -> Option<Shared> {
+        let key = format!("{formats} {ipv4} {url}");
         self.look_for_refusals();
         let mut pool = self.kept.borrow_mut();
         if let Some(i) = pool.iter().position(|(k, _)| *k == key) {
@@ -106,7 +112,7 @@ impl Pool {
         if self.refused.get() {
             return None;
         }
-        let links = Rc::new(RefCell::new(Links::start(program, formats, url)?));
+        let links = Rc::new(RefCell::new(Links::start(program, formats, ipv4, url)?));
         if pool.len() >= KEPT {
             pool.remove(0);
         }
@@ -118,6 +124,12 @@ impl Pool {
     pub fn clear(&self) {
         self.look_for_refusals();
         self.kept.borrow_mut().clear();
+    }
+
+    /// Starts afresh, after a change that may help with a refusal.
+    pub fn reset(&self) {
+        self.clear();
+        self.refused.set(false);
     }
 
     /// Takes note of why a video didn't play.
@@ -142,6 +154,7 @@ pub struct Links {
     file: PathBuf,
     errors: PathBuf,
     started: Instant,
+    ipv4: bool,
 }
 
 fn prefix() -> String {
@@ -160,14 +173,14 @@ impl Links {
             && std::fs::read(&self.errors).is_ok_and(|e| is_bot_check(&String::from_utf8_lossy(&e)))
     }
 
-    fn start(program: &str, formats: &str, url: &str) -> Option<Self> {
+    fn start(program: &str, formats: &str, ipv4: bool, url: &str) -> Option<Self> {
         static COUNT: AtomicUsize = AtomicUsize::new(0);
         let n = COUNT.fetch_add(1, Ordering::Relaxed);
         let file = std::env::temp_dir().join(format!("{}{n}.json", prefix()));
         let errors = file.with_extension("log");
         let stderr = File::create(&errors).map_or_else(|_| Stdio::null(), Stdio::from);
         let child = Command::new(program)
-            .args(yt_dlp_args(formats))
+            .args(yt_dlp_args(formats, ipv4))
             .arg(url)
             .stdin(Stdio::null())
             .stdout(File::create(&file).ok()?)
@@ -179,6 +192,7 @@ impl Links {
                 file,
                 errors,
                 started: Instant::now(),
+                ipv4,
             }),
             Err(_) => {
                 let _ = std::fs::remove_file(&file);
@@ -203,15 +217,19 @@ impl Links {
             return None;
         }
         let me = std::env::current_exe().ok()?;
+        let mut env = vec![
+            (FILE_ENV, self.file.to_string_lossy().into_owned()),
+            (CHOICE_ENV, (choice as usize).to_string()),
+        ];
+        if self.ipv4 {
+            env.push((IPV4_ENV, "1".into()));
+        }
         Some(Ready {
             args: vec![format!(
                 "--script-opts-append=ytdl_hook-ytdl_path={}",
                 me.display()
             )],
-            env: vec![
-                (FILE_ENV, self.file.to_string_lossy().into_owned()),
-                (CHOICE_ENV, (choice as usize).to_string()),
-            ],
+            env,
         })
     }
 }
@@ -234,7 +252,8 @@ pub fn asked() -> bool {
 pub fn answer(args: &[String]) -> i32 {
     let file = std::env::var(FILE_ENV).unwrap_or_default();
     let choice = std::env::var(CHOICE_ENV).ok().and_then(|c| c.parse().ok());
-    if usual_question(args)
+    let ipv4 = std::env::var_os(IPV4_ENV).is_some();
+    if usual_question(args, ipv4)
         && let Some(info) = std::fs::read(&file)
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
@@ -252,7 +271,7 @@ pub fn answer(args: &[String]) -> i32 {
 }
 
 /// Whether mpv asked for no more than what was fetched. The order varies.
-fn usual_question(args: &[String]) -> bool {
+fn usual_question(args: &[String], ipv4: bool) -> bool {
     let format = args
         .iter()
         .position(|a| a == "--format")
@@ -261,7 +280,7 @@ fn usual_question(args: &[String]) -> bool {
         return false;
     };
     let mut asked: Vec<&str> = options.iter().map(String::as_str).collect();
-    let mut usual = yt_dlp_args(format);
+    let mut usual = yt_dlp_args(format, ipv4);
     asked.sort_unstable();
     usual.sort_unstable();
     asked == usual
@@ -314,7 +333,7 @@ mod tests {
 
     #[test]
     fn success_failure_and_cleanup() {
-        let mut ok = Links::start("true", "f", "u").unwrap();
+        let mut ok = Links::start("true", "f", false, "u").unwrap();
         let file = ok.file.clone();
         assert!(ok.ready(Choice::Listen).unwrap().env[0].1.ends_with(".json"));
         assert!(file.exists());
@@ -322,29 +341,35 @@ mod tests {
         assert!(!file.exists());
 
         assert!(
-            Links::start("false", "f", "u")
+            Links::start("false", "f", false, "u")
                 .unwrap()
                 .ready(Choice::Watch)
                 .is_none()
         );
-        assert!(Links::start("crabtube-no-such-program", "f", "u").is_none());
+        assert!(Links::start("crabtube-no-such-program", "f", false, "u").is_none());
     }
 
     #[test]
     fn pool_reuses_and_replaces() {
         let pool = Pool::default();
-        let a = pool.get_with("true", "f", "a").unwrap();
-        assert!(Rc::ptr_eq(&a, &pool.get_with("true", "f", "a").unwrap()));
-        assert!(!Rc::ptr_eq(&a, &pool.get_with("true", "other", "a").unwrap()));
+        let a = pool.get_with("true", "f", false, "a").unwrap();
+        assert!(Rc::ptr_eq(&a, &pool.get_with("true", "f", false, "a").unwrap()));
+        assert!(!Rc::ptr_eq(
+            &a,
+            &pool.get_with("true", "other", false, "a").unwrap()
+        ));
 
         // One that failed is fetched again.
-        let bad = pool.get_with("false", "f", "b").unwrap();
+        let bad = pool.get_with("false", "f", false, "b").unwrap();
         assert!(bad.borrow_mut().ready(Choice::Watch).is_none());
-        assert!(!Rc::ptr_eq(&bad, &pool.get_with("true", "f", "b").unwrap()));
+        assert!(!Rc::ptr_eq(
+            &bad,
+            &pool.get_with("true", "f", false, "b").unwrap()
+        ));
 
         // Links in use outlive the pool's interest in them.
         for i in 0..KEPT {
-            pool.get_with("true", "f", &i.to_string()).unwrap();
+            pool.get_with("true", "f", false, &i.to_string()).unwrap();
         }
         assert_eq!(pool.kept.borrow().len(), KEPT);
         assert!(a.borrow().file.exists());
@@ -364,24 +389,28 @@ mod tests {
         .unwrap();
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
         let pool = Pool::default();
-        let good = pool.get_with("true", "f", "good").unwrap();
+        let good = pool.get_with("true", "f", false, "good").unwrap();
         good.borrow_mut().ready(Choice::Watch).unwrap();
         // An ordinary failure doesn't stop it.
-        let bad = pool.get_with("false", "f", "gone").unwrap();
+        let bad = pool.get_with("false", "f", false, "gone").unwrap();
         assert!(bad.borrow_mut().ready(Choice::Watch).is_none());
-        let bot = pool.get_with(script.to_str().unwrap(), "f", "bot").unwrap();
+        let bot = pool
+            .get_with(script.to_str().unwrap(), "f", false, "bot")
+            .unwrap();
         assert!(bot.borrow_mut().ready(Choice::Watch).is_none());
         std::fs::remove_file(&script).unwrap();
-        assert!(pool.get_with("true", "f", "new").is_none());
+        assert!(pool.get_with("true", "f", false, "new").is_none());
         // What already arrived still works, and a new search changes nothing.
-        assert!(pool.get_with("true", "f", "good").is_some());
+        assert!(pool.get_with("true", "f", false, "good").is_some());
         pool.clear();
-        assert!(pool.get_with("true", "f", "new").is_none());
+        assert!(pool.get_with("true", "f", false, "new").is_none());
 
         // The same when it was mpv that ran into it.
         let pool = Pool::default();
         pool.failed("mpv: exit code: 2\nSign in to confirm you?re not a bot");
-        assert!(pool.get_with("true", "f", "new").is_none());
+        assert!(pool.get_with("true", "f", false, "new").is_none());
+        pool.reset();
+        assert!(pool.get_with("true", "f", true, "new").is_some());
     }
 
     #[test]
@@ -405,11 +434,13 @@ mod tests {
 
     #[test]
     fn answers_only_the_usual_question() {
-        let mut args: Vec<String> = yt_dlp_args("best").iter().map(|s| s.to_string()).collect();
+        let mut args: Vec<String> = yt_dlp_args("best", false).iter().map(|s| s.to_string()).collect();
         args.push("https://x".into());
-        assert!(usual_question(&args));
+        assert!(usual_question(&args, false));
+        // Links for one address don't work from the other.
+        assert!(!usual_question(&args, true));
         args.insert(0, "--cookies-from-browser".into());
-        assert!(!usual_question(&args));
-        assert!(!usual_question(&[]));
+        assert!(!usual_question(&args, false));
+        assert!(!usual_question(&[], false));
     }
 }

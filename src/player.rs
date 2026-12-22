@@ -7,6 +7,7 @@ use crate::error::Result;
 use crate::fzf::clean_field;
 use crate::links::{Choice, Ready, Shared};
 use crate::media::{Source, Video};
+use crate::relay;
 use crate::sponsorblock;
 use crate::term::{self, require_tools};
 use crate::theme::style;
@@ -26,6 +27,9 @@ pub fn quality_format(q: &str) -> String {
     }
     "best".into()
 }
+
+/// Has mpv tell yt-dlp to use IPv4.
+const FORCE_IPV4: &str = "--ytdl-raw-options-append=force-ipv4";
 
 /// What Listen plays from YouTube.
 const LISTEN_FORMAT: &str = "bestaudio[ext=m4a]/bestaudio";
@@ -148,12 +152,13 @@ fn run_mpv(args: &[String], links: Option<Ready>, status_line: bool) -> Result<O
         // Finished, quit by the user, or ended by a signal.
         code @ (Some(0 | 4 | EXIT_STOP | EXIT_NEXT) | None) => Ok(code),
         _ => {
+            let ipv4 = args.iter().any(|a| a.starts_with(FORCE_IPV4));
             let reasons = error_lines(&logged, &String::from_utf8_lossy(&out.stderr));
             Err(format!(
                 "mpv: {}{}{}",
                 out.status,
                 tail(&reasons, 6),
-                hint(&reasons, term::on_path("deno"))
+                hint(&reasons, term::on_path("deno"), ipv4)
             )
             .into())
         }
@@ -202,10 +207,13 @@ fn error_lines(log: &str, stderr: &str) -> String {
 
 /// A plain-language next step for the failures people actually hit.
 /// `have_deno`: whether yt-dlp's default JavaScript runtime is installed.
-/// Without it YouTube's links often don't work.
-fn hint(reasons: &str, have_deno: bool) -> String {
+/// Without it YouTube's links often don't work. `ipv4`: whether IPv4 only is on.
+fn hint(reasons: &str, have_deno: bool, ipv4: bool) -> String {
     let r = reasons.to_lowercase();
-    let msg = if r.contains("not a bot") || r.contains("sign in to confirm") {
+    let bot = r.contains("not a bot") || r.contains("sign in to confirm");
+    let msg = if bot && !ipv4 {
+        "YouTube suspects this connection is a bot. Turn on \"IPv4 only\" under Settings and try again: it often only distrusts the newer IPv6 address."
+    } else if bot {
         "YouTube suspects this connection is a bot. If you use a VPN, turn it off. Otherwise wait a while before trying again: repeated tries can keep the block going. CrabTube won't load videos ahead of time until you restart it."
     } else if r.contains("javascript runtime") || r.contains("js-runtimes") {
         "yt-dlp needs a JavaScript runtime for YouTube: install one (scoop install deno)."
@@ -255,8 +263,26 @@ impl App {
     /// v's links, for whichever of Watch and Listen is chosen. Starts getting
     /// them if that hasn't happened yet.
     pub fn fetch_links(&self, v: &Video) -> Option<Shared> {
-        self.links
-            .get(v, &quality_format(&self.settings.quality), LISTEN_FORMAT)
+        self.links.get(
+            v,
+            &quality_format(&self.settings.quality),
+            LISTEN_FORMAT,
+            self.ipv4(v),
+        )
+    }
+
+    fn ipv4(&self, v: &Video) -> bool {
+        self.settings.ipv4 && v.source == Source::YouTube
+    }
+
+    /// Has mpv get v's links and then the video itself over IPv4, if asked to.
+    fn network_args(&self, v: &Video) -> Vec<String> {
+        let mut args = Vec::new();
+        if self.ipv4(v) {
+            args.push(format!("{FORCE_IPV4}="));
+            args.extend(relay::url().map(|u| format!("--http-proxy={u}")));
+        }
+        args
     }
 
     /// How the video window looks.
@@ -278,6 +304,7 @@ impl App {
             }
         }
         args.push(format!("--ytdl-format={format}"));
+        args.extend(self.network_args(v));
         let _skipper = self.sponsorblock(v, &mut args);
         args.push(v.url.clone());
         play_video(&track(v), args, links)
@@ -310,6 +337,7 @@ impl App {
                 "bestaudio/worst"
             };
             let mut args = vec!["--no-video".to_string(), format!("--ytdl-format={format}")];
+            args.extend(self.network_args(v));
             let _skipper = self.sponsorblock(v, &mut args);
             args.push(v.url.clone());
             let now = std::mem::replace(&mut links, queue.get(i + 1).and_then(|v| self.fetch_links(v)));
@@ -353,6 +381,9 @@ impl App {
         let out = dir.join(format!("{}.%(ext)s", sanitize_filename(&v.title)));
 
         let mut args: Vec<String> = Vec::new();
+        if self.ipv4(v) {
+            args.push("--force-ipv4".into());
+        }
         if format == "bestaudio" {
             args.push("-x".into());
         }
@@ -417,12 +448,13 @@ mod tests {
             r,
             "ytdl_hook: ERROR: Sign in to confirm you're not a bot\ncplayer: Exiting"
         );
-        assert!(hint(&r, true).contains("suspects this connection is a bot"));
+        assert!(hint(&r, true, false).contains("Turn on \"IPv4 only\""));
+        assert!(hint(&r, true, true).contains("VPN"));
         assert_eq!(error_lines("", "from stderr"), "from stderr");
-        assert!(hint("something else", false).is_empty());
+        assert!(hint("something else", false, false).is_empty());
         let refused = "curl: HTTP error 403\ntimeline: failed to load segment";
-        assert!(hint(refused, false).contains("install deno"));
-        assert!(hint(refused, true).contains("scoop update yt-dlp mpv"));
+        assert!(hint(refused, false, false).contains("install deno"));
+        assert!(hint(refused, true, false).contains("scoop update yt-dlp mpv"));
     }
 
     #[test]

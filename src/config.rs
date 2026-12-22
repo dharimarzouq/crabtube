@@ -52,6 +52,7 @@ pub struct FileConfig {
     pub theme: Option<String>,
     pub fullscreen: Option<bool>,
     pub modern_controls: Option<bool>,
+    pub ipv4: Option<bool>,
     pub sponsorblock: Option<bool>,
     pub sponsorblock_categories: Option<Vec<String>>,
 }
@@ -69,6 +70,8 @@ pub struct Settings {
     pub fullscreen: bool,
     /// ModernZ in the video player, rather than mpv's own controls.
     pub modern_controls: bool,
+    /// Reach YouTube over IPv4 only.
+    pub ipv4: bool,
     pub sponsorblock: bool,
     pub sponsorblock_categories: Vec<String>,
 }
@@ -96,6 +99,7 @@ pub fn save(s: &Settings) -> Result<(), String> {
         theme: Some(s.theme.clone()),
         fullscreen: Some(s.fullscreen),
         modern_controls: Some(s.modern_controls),
+        ipv4: Some(s.ipv4),
         sponsorblock: Some(s.sponsorblock),
         sponsorblock_categories: Some(s.sponsorblock_categories.clone()),
     };
