@@ -5,6 +5,7 @@ use crate::audioui::{self, AudioUi, EXIT_NEXT, EXIT_STOP, Track};
 use crate::config::{expand_path, validate_quality};
 use crate::error::Result;
 use crate::fzf::clean_field;
+use crate::links::Links;
 use crate::media::{Source, Video};
 use crate::sponsorblock;
 use crate::term::{self, require_tools};
@@ -60,7 +61,7 @@ enum Ended {
 
 /// Shows a playback screen and runs mpv, which opens its own window, until it
 /// is closed. mpv's own keys (q, space, arrows) work in the terminal too.
-fn play_video(track: &Track, args: &[String]) -> Result<()> {
+fn play_video(track: &Track, mut args: Vec<String>, mut links: Option<Links>) -> Result<()> {
     require_tools(&["mpv"])?;
     let _screen = term::enter_screen();
     let (cols, rows) = term::size();
@@ -86,11 +87,17 @@ fn play_video(track: &Track, args: &[String]) -> Result<()> {
     for l in lines {
         println!("{left}{l}");
     }
-    run_mpv(args, false).map(|_| ())
+    args.extend(links.as_mut().and_then(Links::mpv_arg));
+    run_mpv(&args, false).map(|_| ())
 }
 
 /// Shows the Now Playing screen and plays the audio in the terminal.
-fn play_audio(track: &Track, up_next: &[Track], mut args: Vec<String>) -> Result<Ended> {
+fn play_audio(
+    track: &Track,
+    up_next: &[Track],
+    mut args: Vec<String>,
+    mut links: Option<Links>,
+) -> Result<Ended> {
     require_tools(&["mpv"])?;
     let _screen = term::enter_screen();
     let ui = AudioUi::show(track, up_next);
@@ -99,6 +106,7 @@ fn play_audio(track: &Track, up_next: &[Track], mut args: Vec<String>) -> Result
         // Its messages ("Volume: 95%") would push the screen around.
         args.insert(0, "--osd-level=0".into());
     }
+    args.extend(links.as_mut().and_then(Links::mpv_arg));
     Ok(match run_mpv(&args, ui.is_some())? {
         Some(0) => Ended::Finished,
         Some(EXIT_NEXT) => Ended::Next,
@@ -243,7 +251,7 @@ impl App {
         controls::mpv_args(self.settings.modern_controls && has_track_menus())
     }
 
-    pub fn watch(&self, v: &Video) -> Result<()> {
+    pub fn watch(&self, v: &Video, links: Option<Links>) -> Result<()> {
         let mut args = self.window_args();
         if self.settings.fullscreen {
             args.push("--fs".to_string());
@@ -259,7 +267,7 @@ impl App {
         args.push(format!("--ytdl-format={format}"));
         let _skipper = self.sponsorblock(v, &mut args);
         args.push(v.url.clone());
-        play_video(&track(v), &args)
+        play_video(&track(v), args, links)
     }
 
     /// Starts the SponsorBlock lookup when it is on, adding mpv's script
@@ -275,7 +283,7 @@ impl App {
     }
 
     /// Plays videos[idx] as audio, then the results after it, until stopped.
-    pub fn listen(&self, videos: &[Video], idx: usize) -> Result<()> {
+    pub fn listen(&self, videos: &[Video], idx: usize, mut links: Option<Links>) -> Result<()> {
         let now = &videos[idx];
         let mut queue = vec![now];
         if !now.live {
@@ -291,7 +299,8 @@ impl App {
             let mut args = vec!["--no-video".to_string(), format!("--ytdl-format={format}")];
             let _skipper = self.sponsorblock(v, &mut args);
             args.push(v.url.clone());
-            if play_audio(&tracks[i], &tracks[i + 1..], args)? == Ended::Stopped {
+            let now = std::mem::replace(&mut links, queue.get(i + 1).and_then(|v| Links::fetch(v)));
+            if play_audio(&tracks[i], &tracks[i + 1..], args, now)? == Ended::Stopped {
                 break;
             }
         }
@@ -309,14 +318,14 @@ impl App {
         };
         let file = path.to_string_lossy().into_owned();
         if audioui::is_audio_file(path) {
-            return play_audio(&track, &[], vec!["--no-video".into(), file]).map(|_| ());
+            return play_audio(&track, &[], vec!["--no-video".into(), file], None).map(|_| ());
         }
         let mut args = self.window_args();
         if self.settings.fullscreen {
             args.push("--fs".to_string());
         }
         args.push(file);
-        play_video(&track, &args)
+        play_video(&track, args, None)
     }
 
     /// Saves v with yt-dlp, progress printed on the normal screen.

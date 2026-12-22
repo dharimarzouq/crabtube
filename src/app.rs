@@ -3,6 +3,7 @@
 use crate::config::{self, Settings, expand_path};
 use crate::error::{AppError, Result};
 use crate::fzf::{self, FzfOpts, Item, Menu, clean_field, start_at};
+use crate::links::Links;
 use crate::media::{Source, Video};
 use crate::preview::{self, Kind};
 use crate::term::{self, notify, show_error};
@@ -177,6 +178,8 @@ impl App {
     /// Asks what to do with videos[idx] and does it.
     fn video_actions(&self, videos: &[Video], idx: usize, query: &str) -> Result<()> {
         let v = &videos[idx];
+        // Get a head start while the menu is up.
+        let links = Links::fetch(v);
         let quality = self.settings.quality.as_str();
         let mut actions = vec![Item::detailed("watch", "Watch", "opens in mpv", quality)];
         if !v.live {
@@ -211,6 +214,7 @@ impl App {
         }
         match menu.show()?.as_str() {
             "download" => {
+                drop(links); // yt-dlp fetches its own
                 let q = fzf::pick(
                     vec!["Download".into(), "quality".into()],
                     &["1080p", "720p", "480p", "360p", "Audio"],
@@ -218,8 +222,8 @@ impl App {
                 )?;
                 self.download(v, &q)
             }
-            "listen" => self.listen(videos, idx),
-            _ => self.watch(v),
+            "listen" => self.listen(videos, idx, links),
+            _ => self.watch(v, links),
         }
     }
 

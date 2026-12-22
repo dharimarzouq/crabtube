@@ -6,6 +6,7 @@ mod config;
 mod controls;
 mod error;
 mod fzf;
+mod links;
 mod media;
 mod player;
 mod preview;
@@ -114,6 +115,7 @@ fn run() -> Result<(), String> {
     term::guard_terminal();
     let result = app::App { settings }.run().map_err(|e| e.to_string());
     preview::cleanup();
+    links::cleanup();
     result
 }
 

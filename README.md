@@ -168,6 +168,9 @@ While listening, keys go to the terminal:
 When a track ends, the next search result plays. Live streams are left out of
 the queue.
 
+YouTube's links take yt-dlp a few seconds to get, so CrabTube starts on them as
+soon as you open a video's menu, and on the next track while one is playing.
+
 ### If a video won't play
 
 "HTTP error 403" means YouTube refused the stream, usually because yt-dlp or
