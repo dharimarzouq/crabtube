@@ -2,26 +2,63 @@
 
 [![CI](https://github.com/dharimarzouq/crabtube/actions/workflows/ci.yml/badge.svg)](https://github.com/dharimarzouq/crabtube/actions/workflows/ci.yml)
 
-A simple terminal client for Linux, macOS and Windows: search YouTube and
-Twitch, then watch, listen to or download what you find. It's a Rust port of
-[GopherTube](https://github.com/KrishnaSSH/GopherTube) by KrishnaSSH.
+Search YouTube and Twitch from your terminal, then watch, listen to or download
+what you find. Runs on Windows, Linux and macOS, with no account and no API key.
 
-It scrapes YouTube's search page for results, so you don't need an API key.
-The UI is built on [fzf](https://github.com/junegunn/fzf), with thumbnail
-previews drawn right in the terminal. Playback goes through
-[mpv](https://mpv.io/) and downloads through [yt-dlp](https://github.com/yt-dlp/yt-dlp).
+<p align="center">
+  <img src="docs/images/home.png" width="720" alt="CrabTube's home screen: a pixel crab beside the CrabTube logo, a quote from Julius Caesar, and a menu with YouTube, Twitch, Downloads, Settings and Quit">
+</p>
+
+On Windows, paste this into PowerShell to install it with everything it needs:
+
+```powershell
+irm https://raw.githubusercontent.com/dharimarzouq/crabtube/main/install.ps1 | iex
+```
+
+For Linux and macOS, see [Install](#install).
 
 ## Features
 
-- YouTube search with thumbnail previews (no API key)
-- Twitch search: find live streams by game, title or streamer name (no login)
-- Watch with mpv, or listen in the terminal on a Now Playing screen with cover
-  art, seek and volume bars, and the next results queued up
-- Download with quality selection (yt-dlp)
-- Skips sponsor reads and subscribe reminders with
-  [SponsorBlock](https://sponsor.ajay.app), both when watching and in downloads
-- Downloads menu: browse and play what you've saved
-- 8 colour themes, TOML config, keyboard driven
+- **YouTube search** with thumbnails drawn right in the terminal
+- **Twitch search** for live streams, by game, title or streamer
+- **Watch** in mpv, or **listen** without leaving the terminal
+- **Download** in the quality you pick, then browse and play what you've saved
+- **SponsorBlock** skips sponsor reads and subscribe reminders, both when
+  watching and in downloads
+- **8 colour themes**, and a different historical quote each time you open it
+- Lean: one small program driving [fzf](https://github.com/junegunn/fzf),
+  [mpv](https://mpv.io/) and [yt-dlp](https://github.com/yt-dlp/yt-dlp), all
+  from the keyboard
+
+## Screenshots
+
+### Search
+
+Thumbnail and details follow the cursor. Type to filter the results; it matches
+the whole title, even the part that's cut off.
+
+![Search results in columns for length, title, channel and views, with the selected video's thumbnail and details on the right](docs/images/results.png)
+
+### Watch, download or listen
+
+![A large thumbnail above a menu with Watch, Download and Listen](docs/images/action.png)
+
+### Now Playing
+
+Listen plays just the audio, then carries on through the search results.
+
+![The Now Playing screen: cover art, the next three tracks, a seek bar, a volume bar and the keys](docs/images/playing.png)
+
+### Themes
+
+Slate, Tokyo Night, Catppuccin Mocha, Gruvbox, Nord, Dracula, Rose Pine and
+Everforest. Pick one under *Settings*, or with `--theme`. The background is your
+terminal's own.
+
+![The home screen in each of the eight themes](docs/images/themes.png)
+
+<sub>The film shown is [Spring](https://studio.blender.org/films/spring/) by
+Blender Studio, CC BY 4.0.</sub>
 
 ## Requirements
 
@@ -42,16 +79,7 @@ little more detail.
 Any fzf from 0.44 on works. Version 0.46 or later also redraws previews when
 the terminal is resized.
 
-## Build and install
-
-```bash
-cargo install --path .
-# or
-cargo build --release   # binary at target/release/crabtube
-```
-
-Ready-made binaries for Windows, Linux and macOS (Apple Silicon) are on the
-[Releases](https://github.com/dharimarzouq/crabtube/releases) page.
+## Install
 
 ### Windows
 
@@ -86,6 +114,19 @@ works, but it draws thumbnails poorly.
 On Windows the config file lives at `%APPDATA%\crabtube\crabtube.toml` and
 downloads go to `%USERPROFILE%\Videos\CrabTube`. Paths in the config may use
 `~`, `$VAR` or `%VAR%`.
+
+### Linux and macOS
+
+Install the [tools above](#requirements) with your package manager, then
+download the archive for Linux (x86_64) or macOS (Apple Silicon) from the
+[latest release](https://github.com/dharimarzouq/crabtube/releases/latest) and
+put `crabtube` somewhere on your PATH.
+
+### From source
+
+```bash
+cargo install --path .
+```
 
 ## Usage
 
@@ -127,7 +168,7 @@ Copy [`config/crabtube.toml`](config/crabtube.toml) to
 `~/.config/crabtube/crabtube.toml` (`%APPDATA%\crabtube\crabtube.toml` on
 Windows), or point `--config` / `CRABTUBE_CONFIG` at
 another file. Settings resolve as **flag → config file → default**. Changing the
-theme or SponsorBlock under *Settings* writes the config file.
+theme, quality or SponsorBlock under *Settings* writes the config file.
 
 | Key              | Flag                   | Default                 |
 |------------------|------------------------|-------------------------|
@@ -141,7 +182,7 @@ theme or SponsorBlock under *Settings* writes the config file.
 
 ### Twitch
 
-Pick **Search Twitch**, then type a game, a title or a streamer's name. You get
+Pick **Twitch**, then type a game, a title or a streamer's name. You get
 the live streams that match, with viewer counts and a preview of each stream.
 A channel whose name matches what you typed is listed first. You can watch a
 stream, or listen to just its audio. Past broadcasts and offline channels
@@ -175,6 +216,10 @@ categories, set `sponsorblock_categories` to any of: `sponsor`, `selfpromo`,
 
 ## Differences from GopherTube
 
+CrabTube is a Rust port of [GopherTube](https://github.com/KrishnaSSH/GopherTube)
+by KrishnaSSH. Like the original, it reads YouTube's search page, which is why
+it needs no API key.
+
 - The search page JSON is parsed as one streamed value rather than cut out with
   a regex, so a stray `};` inside the data can't break it.
 - Results keep page order. Go's map iteration could shuffle some of them.
@@ -188,6 +233,7 @@ categories, set `sponsorblock_categories` to any of: `sponsor`, `selfpromo`,
   `stty`.
 - Thumbnails download on a fixed pool of 8 threads instead of one per video.
 - Twitch live-stream search, next to YouTube's.
+- Its own look, with a Now Playing screen and a queue for listening.
 - chafa is optional: thumbnails are drawn in 24-bit colour by a built-in
   renderer, or in 256 colours on terminals without 24-bit support.
 
