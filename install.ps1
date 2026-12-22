@@ -178,6 +178,7 @@
             $link.Arguments = "--window new --focus new-tab --title CrabTube `"$exe`""
             $link.WorkingDirectory = '%USERPROFILE%'
             $link.Description = 'YouTube and Twitch in the terminal'
+            $link.IconLocation = "$exe,0"
             $link.Save()
         } catch {
             Write-Warning "Could not add CrabTube to the Start menu: $($_.Exception.Message)"

@@ -5,9 +5,9 @@ name: Installer
 on:
   push:
     branches: [main]
-    paths: ['install.ps1', '.github/workflows/installer.yml']
+    paths: ['install.ps1', 'build.rs', 'assets/icon/**', '.github/workflows/installer.yml']
   pull_request:
-    paths: ['install.ps1', '.github/workflows/installer.yml']
+    paths: ['install.ps1', 'build.rs', 'assets/icon/**', '.github/workflows/installer.yml']
   workflow_dispatch:
 
 jobs:
@@ -67,7 +67,19 @@ jobs:
             if (-not (Test-Path $lnk)) { throw 'No Start menu shortcut' }
             $s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
             Write-Host "Shortcut: $($s.TargetPath) $($s.Arguments)"
+            Write-Host "Icon: $($s.IconLocation)"
+            if ($s.IconLocation -ne "$dir\crabtube.exe,0") { throw 'The shortcut does not use the CrabTube icon' }
           } else { Write-Host 'No Windows Terminal here, so no shortcut to check' }
+          # A program without an icon gets a stock one, so look for the crab's red.
+          Add-Type -AssemblyName System.Drawing
+          $icon = [Drawing.Icon]::ExtractAssociatedIcon("$dir\crabtube.exe").ToBitmap()
+          $red = 0
+          foreach ($x in 0..($icon.Width - 1)) { foreach ($y in 0..($icon.Height - 1)) {
+            $p = $icon.GetPixel($x, $y)
+            if ($p.R -gt 200 -and $p.G -lt 150 -and $p.B -lt 130) { $red++ }
+          } }
+          Write-Host "Icon: $($icon.Width)x$($icon.Height), $red crab pixels"
+          if ($red -lt 50) { throw 'crabtube.exe does not have the crab icon' }
           crabtube --version
           fzf --version
           if ($LASTEXITCODE -ne 0) { throw 'fzf failed' }
