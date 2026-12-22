@@ -17,6 +17,8 @@ downloads_path = "~/Videos/CrabTube"
 theme = "Slate"
 # Open videos in fullscreen. Default: false (f toggles it while watching)
 fullscreen = false
+# Reach YouTube over IPv4 only, for when it takes you for a bot. Default: false
+ipv4 = false
 # Modern controls in the video player, in the theme's colours. Default: true
 # Set to false for mpv's own, or if your mpv setup already replaces them.
 modern_controls = true

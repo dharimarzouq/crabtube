@@ -11,6 +11,7 @@ mod media;
 mod player;
 mod preview;
 mod quotes;
+mod relay;
 mod scrape;
 mod sponsorblock;
 mod term;
@@ -58,6 +59,10 @@ struct Cli {
     /// Modern video controls (--modern-controls=false for mpv's own) [default: true]
     #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true")]
     modern_controls: Option<bool>,
+
+    /// Reach YouTube over IPv4 only, for when it takes you for a bot [default: false]
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true")]
+    ipv4: Option<bool>,
 
     /// Skip sponsor segments with SponsorBlock (--sponsorblock=false to turn off) [default: true]
     #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true")]
@@ -109,6 +114,7 @@ fn resolve(cli: Cli) -> Result<Settings, String> {
             .unwrap_or_else(|| config::DEFAULT_THEME.to_string()),
         fullscreen: cli.fullscreen.or(file.fullscreen).unwrap_or(false),
         modern_controls: cli.modern_controls.or(file.modern_controls).unwrap_or(true),
+        ipv4: cli.ipv4.or(file.ipv4).unwrap_or(false),
         sponsorblock: cli.sponsorblock.or(file.sponsorblock).unwrap_or(true),
         sponsorblock_categories,
         config_path,

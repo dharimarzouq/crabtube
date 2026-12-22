@@ -193,9 +193,10 @@ bot. If it does, CrabTube stops loading ahead until you restart it.
 mpv is out of date or Deno is missing. On Windows, run the install line again.
 Elsewhere, update yt-dlp and mpv and install [Deno](https://deno.com).
 
-"Sign in to confirm you're not a bot" means YouTube suspects your connection. If
-you use a VPN, turn it off. Otherwise wait a while before trying again, as
-repeated tries can keep the block going.
+"Sign in to confirm you're not a bot" means YouTube suspects your connection.
+Turn on *IPv4 only* under *Settings*: it may distrust just your IPv6 address. If
+that doesn't help and you use a VPN, turn it off. Otherwise wait a while before
+trying again, as repeated tries can keep the block going.
 
 ## Configuration
 
@@ -214,6 +215,7 @@ options under *Settings* writes the config file.
 | `theme`          | `-t, --theme`          | `Slate`                 |
 | `fullscreen`     | `--fullscreen[=bool]`  | `false`                 |
 | `modern_controls` | `--modern-controls[=bool]` | `true`             |
+| `ipv4`           | `--ipv4[=bool]`        | `false`                 |
 | `sponsorblock`   | `--sponsorblock[=bool]` | `true`                 |
 | `sponsorblock_categories` | `--sponsorblock-categories` | `["sponsor", "selfpromo", "interaction"]` |
 

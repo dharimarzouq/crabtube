@@ -322,6 +322,12 @@ impl App {
                 Item::detailed("quality", "Quality", "for watching", &self.settings.quality),
                 Item::detailed("fullscreen", "Fullscreen", "open videos fullscreen", fullscreen),
                 Item::detailed("controls", "Controls", "buttons in the video player", controls),
+                Item::detailed(
+                    "ipv4",
+                    "IPv4 only",
+                    "if YouTube takes you for a bot",
+                    on(self.settings.ipv4),
+                ),
                 Item::detailed("sponsorblock", "SponsorBlock", "skip sponsored parts", sb),
             ];
             current = Menu {
@@ -367,6 +373,10 @@ impl App {
                 }
                 "fullscreen" => self.settings.fullscreen = !self.settings.fullscreen,
                 "controls" => self.settings.modern_controls = !self.settings.modern_controls,
+                "ipv4" => {
+                    self.settings.ipv4 = !self.settings.ipv4;
+                    self.links.reset();
+                }
                 _ => self.settings.sponsorblock = !self.settings.sponsorblock,
             }
             config::save(&self.settings).map_err(|e| format!("setting applied but not saved: {e}"))?;
