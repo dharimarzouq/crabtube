@@ -61,6 +61,17 @@ impl<'a> NowPlaying<'a> {
     }
 }
 
+/// The mpv to run. On Windows mpv.exe is a GUI program that ignores the
+/// terminal's keys; mpv.com, installed beside it, is the wrapper that connects
+/// it to the terminal. A bare "mpv" would start mpv.exe.
+fn mpv_program() -> &'static str {
+    if cfg!(windows) && term::on_path("mpv.com") {
+        "mpv.com"
+    } else {
+        "mpv"
+    }
+}
+
 /// Shows the playback screen and runs mpv attached to the terminal, so mpv's
 /// own keys (q, space, arrows) work. Returns once mpv exits.
 pub fn play_mpv(np: NowPlaying, args: &[String]) -> Result<()> {
@@ -90,13 +101,20 @@ pub fn play_mpv(np: NowPlaying, args: &[String]) -> Result<()> {
     // mpv prints its explanation to a terminal we cannot rely on seeing, so
     // ask for a log file and read the error lines back if playback fails.
     let log = std::env::temp_dir().join(format!("crabtube-mpv-{}.log", std::process::id()));
-    let out = Command::new("mpv")
-        .arg("--msg-level=all=error")
+    // The seek and volume bars are mpv's status line: "error" alone hides it,
+    // and older mpv versions only draw it when stderr is a terminal.
+    let (levels, stderr) = if np.controls {
+        ("--msg-level=all=error,statusline=status", Stdio::inherit())
+    } else {
+        ("--msg-level=all=error", Stdio::piped())
+    };
+    let out = Command::new(mpv_program())
+        .arg(levels)
         .arg(format!("--log-file={}", log.display()))
         .args(args)
         .stdin(Stdio::inherit())
         .stdout(Stdio::inherit())
-        .stderr(Stdio::piped())
+        .stderr(stderr)
         .output()
         .map_err(|e| format!("mpv: {e}"))?;
     let logged = std::fs::read_to_string(&log).unwrap_or_default();
