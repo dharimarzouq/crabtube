@@ -48,15 +48,17 @@ fn serve(mut client: TcpStream, port: u16) -> io::Result<()> {
     let _ = client.set_nodelay(true);
     let _ = server.set_nodelay(true);
 
-    let (from, to) = (client.try_clone()?, server.try_clone()?);
-    let up = thread::spawn(move || pass(from, to));
-    pass(server, client);
-    let _ = up.join();
+    // Both directions share the sockets. With clones, Windows sometimes loses
+    // the shutdown that says one side has finished sending.
+    thread::scope(|s| {
+        s.spawn(|| pass(&client, &server));
+        pass(&server, &client);
+    });
     Ok(())
 }
 
 /// Copies until either side is done, then lets both know.
-fn pass(mut from: TcpStream, mut to: TcpStream) {
+fn pass(mut from: &TcpStream, mut to: &TcpStream) {
     if io::copy(&mut from, &mut to).is_err() {
         let _ = from.shutdown(Shutdown::Both);
         let _ = to.shutdown(Shutdown::Both);
@@ -132,6 +134,29 @@ mod tests {
         c.read_to_string(&mut back).unwrap();
         assert_eq!(back, "HELLO");
         echo.join().unwrap();
+    }
+
+    /// Like a video: requests go up and answers come down one connection.
+    #[test]
+    fn carries_a_conversation() {
+        let server = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = server.local_addr().unwrap().port();
+        thread::spawn(move || {
+            let (mut s, _) = server.accept().unwrap();
+            let mut ask = [0; 4];
+            while s.read_exact(&mut ask).is_ok() {
+                s.write_all(&vec![ask[0]; 5_000_000]).unwrap();
+            }
+        });
+        let relay = start(port).unwrap();
+        let (mut c, answer) = ask(relay, &format!("CONNECT localhost:{port} HTTP/1.1\r\n\r\n"));
+        assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+        for n in 1..=3 {
+            c.write_all(&[n; 4]).unwrap();
+            let mut got = vec![0; 5_000_000];
+            c.read_exact(&mut got).unwrap();
+            assert!(got.iter().all(|b| *b == n));
+        }
     }
 
     #[test]
