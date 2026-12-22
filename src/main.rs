@@ -39,6 +39,10 @@ struct Cli {
     #[arg(short = 'l', long, value_name = "N")]
     search_limit: Option<usize>,
 
+    /// YouTube results to have ready to play, 0 for none [default: 3]
+    #[arg(long, value_name = "N", value_parser = clap::value_parser!(u8).range(0..=8))]
+    preload: Option<u8>,
+
     /// Video quality: <height>p (e.g. 1080p, 720p) or Audio [default: 720p]
     #[arg(short, long, value_parser = config::validate_quality)]
     quality: Option<String>,
@@ -88,6 +92,12 @@ fn resolve(cli: Cli) -> Result<Settings, String> {
             .or(file.search_limit)
             .unwrap_or(config::DEFAULT_SEARCH_LIMIT)
             .max(1),
+        preload: cli
+            .preload
+            .map(usize::from)
+            .or(file.preload)
+            .unwrap_or(config::DEFAULT_PRELOAD)
+            .min(links::KEPT),
         quality,
         downloads_path: cli
             .downloads_path
@@ -113,7 +123,12 @@ fn run() -> Result<(), String> {
         settings.theme = theme::current().name.to_string();
     }
     term::guard_terminal();
-    let result = app::App { settings }.run().map_err(|e| e.to_string());
+    let result = app::App {
+        settings,
+        links: Default::default(),
+    }
+    .run()
+    .map_err(|e| e.to_string());
     preview::cleanup();
     links::cleanup();
     result

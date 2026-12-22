@@ -3,6 +3,7 @@
 use crate::config::{self, Settings, expand_path};
 use crate::error::{AppError, Result};
 use crate::fzf::{self, FzfOpts, Item, Menu, clean_field, start_at};
+use crate::links::Pool;
 use crate::media::{Source, Video};
 use crate::preview::{self, Kind};
 use crate::term::{self, notify, show_error};
@@ -15,6 +16,7 @@ const MEDIA_EXTS: &[&str] = &["mp4", "mkv", "webm", "avi", "m4a", "mp3", "opus"]
 
 pub struct App {
     pub settings: Settings,
+    pub links: Pool,
 }
 
 impl App {
@@ -81,6 +83,11 @@ impl App {
                     Ok(found) if !found.is_empty() => {
                         videos = found;
                         cursor = 0;
+                        // The likely picks: have them ready to play.
+                        self.links.clear();
+                        for v in videos.iter().filter(|v| !v.live).take(self.settings.preload) {
+                            self.fetch_links(v);
+                        }
                     }
                     Ok(_) => {
                         show_error(&"no results found".into());
@@ -106,7 +113,10 @@ impl App {
             match self.video_actions(&videos, idx, &query) {
                 Ok(()) | Err(AppError::Back) => {}
                 Err(AppError::Quit) => return Err(AppError::Quit),
-                Err(e) => show_error(&e),
+                Err(e) => {
+                    self.links.clear(); // they may be why it failed
+                    show_error(&e);
+                }
             }
         }
     }

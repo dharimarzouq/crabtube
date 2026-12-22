@@ -5,7 +5,7 @@ use crate::audioui::{self, AudioUi, EXIT_NEXT, EXIT_STOP, Track};
 use crate::config::{expand_path, validate_quality};
 use crate::error::Result;
 use crate::fzf::clean_field;
-use crate::links::{Choice, Links, Ready};
+use crate::links::{Choice, Ready, Shared};
 use crate::media::{Source, Video};
 use crate::sponsorblock;
 use crate::term::{self, require_tools};
@@ -64,7 +64,7 @@ enum Ended {
 
 /// Shows a playback screen and runs mpv, which opens its own window, until it
 /// is closed. mpv's own keys (q, space, arrows) work in the terminal too.
-fn play_video(track: &Track, args: Vec<String>, mut links: Option<Links>) -> Result<()> {
+fn play_video(track: &Track, args: Vec<String>, links: Option<Shared>) -> Result<()> {
     require_tools(&["mpv"])?;
     let _screen = term::enter_screen();
     let (cols, rows) = term::size();
@@ -90,7 +90,7 @@ fn play_video(track: &Track, args: Vec<String>, mut links: Option<Links>) -> Res
     for l in lines {
         println!("{left}{l}");
     }
-    let ready = links.as_mut().and_then(|l| l.ready(Choice::Watch));
+    let ready = links.as_ref().and_then(|l| l.borrow_mut().ready(Choice::Watch));
     run_mpv(&args, ready, false).map(|_| ())
 }
 
@@ -99,7 +99,7 @@ fn play_audio(
     track: &Track,
     up_next: &[Track],
     mut args: Vec<String>,
-    mut links: Option<Links>,
+    links: Option<Shared>,
 ) -> Result<Ended> {
     require_tools(&["mpv"])?;
     let _screen = term::enter_screen();
@@ -109,7 +109,7 @@ fn play_audio(
         // Its messages ("Volume: 95%") would push the screen around.
         args.insert(0, "--osd-level=0".into());
     }
-    let ready = links.as_mut().and_then(|l| l.ready(Choice::Listen));
+    let ready = links.as_ref().and_then(|l| l.borrow_mut().ready(Choice::Listen));
     Ok(match run_mpv(&args, ready, ui.is_some())? {
         Some(0) => Ended::Finished,
         Some(EXIT_NEXT) => Ended::Next,
@@ -252,9 +252,11 @@ fn mpv_version(s: &str) -> Option<(u32, u32)> {
 }
 
 impl App {
-    /// Starts getting v's links, for whichever of Watch and Listen is chosen.
-    pub fn fetch_links(&self, v: &Video) -> Option<Links> {
-        Links::fetch(v, &quality_format(&self.settings.quality), LISTEN_FORMAT)
+    /// v's links, for whichever of Watch and Listen is chosen. Starts getting
+    /// them if that hasn't happened yet.
+    pub fn fetch_links(&self, v: &Video) -> Option<Shared> {
+        self.links
+            .get(v, &quality_format(&self.settings.quality), LISTEN_FORMAT)
     }
 
     /// How the video window looks.
@@ -262,7 +264,7 @@ impl App {
         controls::mpv_args(self.settings.modern_controls && has_track_menus())
     }
 
-    pub fn watch(&self, v: &Video, links: Option<Links>) -> Result<()> {
+    pub fn watch(&self, v: &Video, links: Option<Shared>) -> Result<()> {
         let mut args = self.window_args();
         if self.settings.fullscreen {
             args.push("--fs".to_string());
@@ -294,7 +296,7 @@ impl App {
     }
 
     /// Plays videos[idx] as audio, then the results after it, until stopped.
-    pub fn listen(&self, videos: &[Video], idx: usize, mut links: Option<Links>) -> Result<()> {
+    pub fn listen(&self, videos: &[Video], idx: usize, mut links: Option<Shared>) -> Result<()> {
         let now = &videos[idx];
         let mut queue = vec![now];
         if !now.live {

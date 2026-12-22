@@ -168,8 +168,10 @@ While listening, keys go to the terminal:
 When a track ends, the next search result plays. Live streams are left out of
 the queue.
 
-YouTube's links take yt-dlp a few seconds to get, so CrabTube starts on them as
-soon as you open a video's menu, and on the next track while one is playing.
+YouTube's links take yt-dlp a few seconds to get, so CrabTube gets them
+ahead of time: for the first 3 search results, for a video when you open its
+menu, and for the next track while one is playing. `preload` sets how many
+results, and 0 turns that part off.
 
 ### If a video won't play
 
@@ -188,6 +190,7 @@ options under *Settings* writes the config file.
 | Key              | Flag                   | Default                 |
 |------------------|------------------------|-------------------------|
 | `search_limit`   | `-l, --search-limit`   | `30`                    |
+| `preload`        | `--preload`            | `3`                     |
 | `quality`        | `-q, --quality`        | `720p`                  |
 | `downloads_path` | `-d, --downloads-path` | `~/Videos/CrabTube`     |
 | `theme`          | `-t, --theme`          | `Slate`                 |

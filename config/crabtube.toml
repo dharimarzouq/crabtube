@@ -4,6 +4,9 @@
 
 # Number of search results to fetch (lower it to increase speed). Default: 30
 search_limit = 30
+# YouTube results to have ready to play as soon as a search finishes, so they
+# start faster. 0 to 8, 0 for none. Default: 3
+preload = 3
 # Default video quality: any "<height>p" (e.g. 1080p, 720p, 480p, 360p) or "Audio"
 quality = "720p"
 # Where downloads are saved. $VARS and a leading ~ are expanded.

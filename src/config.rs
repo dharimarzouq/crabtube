@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 pub const DEFAULT_SEARCH_LIMIT: usize = 30;
+pub const DEFAULT_PRELOAD: usize = 3;
 pub const DEFAULT_QUALITY: &str = "720p";
 pub const DEFAULT_THEME: &str = "Slate";
 
@@ -45,6 +46,7 @@ pub fn default_downloads_path() -> String {
 #[derive(Debug, Default, Deserialize, Serialize, PartialEq)]
 pub struct FileConfig {
     pub search_limit: Option<usize>,
+    pub preload: Option<usize>,
     pub quality: Option<String>,
     pub downloads_path: Option<String>,
     pub theme: Option<String>,
@@ -59,6 +61,8 @@ pub struct FileConfig {
 pub struct Settings {
     pub config_path: PathBuf,
     pub search_limit: usize,
+    /// How many search results to have ready to play.
+    pub preload: usize,
     pub quality: String,
     pub downloads_path: String,
     pub theme: String,
@@ -85,6 +89,7 @@ pub fn save(s: &Settings) -> Result<(), String> {
     }
     let file = FileConfig {
         search_limit: Some(s.search_limit),
+        preload: Some(s.preload),
         quality: Some(s.quality.clone()),
         downloads_path: Some(s.downloads_path.clone()),
         theme: Some(s.theme.clone()),

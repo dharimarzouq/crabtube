@@ -1,7 +1,8 @@
 //! Fetches a YouTube video's stream links ahead of time.
 //!
-//! yt-dlp takes a few seconds to get them, so it is started while the user is
-//! still choosing what to do, or while the track before is playing.
+//! yt-dlp takes a few seconds to get them, so it is started for the first
+//! search results, when a video's menu opens, and for the next track while one
+//! is playing.
 //!
 //! mpv normally runs yt-dlp itself. When the links are ready it is told to run
 //! CrabTube in yt-dlp's place, which answers at once from the saved file.
@@ -9,9 +10,11 @@
 use crate::media::{Source, Video};
 use crate::term;
 use serde_json::Value;
+use std::cell::RefCell;
 use std::fs::File;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
@@ -57,6 +60,50 @@ fn yt_dlp_args(format: &str) -> Vec<&str> {
     ]
 }
 
+/// How many videos' links to hold on to.
+pub const KEPT: usize = 8;
+
+/// Links in use stay alive even if the pool lets go of them.
+pub type Shared = Rc<RefCell<Links>>;
+
+/// The links fetched so far, oldest first, by video and formats.
+#[derive(Default)]
+pub struct Pool(RefCell<Vec<(String, Shared)>>);
+
+impl Pool {
+    /// v's links: the ones already fetched or on their way, or else a new
+    /// fetch. None if this isn't the kind of video it helps with. The formats
+    /// are the ones Watch and Listen would ask for.
+    pub fn get(&self, v: &Video, watch: &str, listen: &str) -> Option<Shared> {
+        if v.live || v.source != Source::YouTube || !term::on_path("yt-dlp") {
+            return None;
+        }
+        self.get_with("yt-dlp", &format!("{watch},{listen}"), &v.url)
+    }
+
+    fn get_with(&self, program: &str, formats: &str, url: &str) -> Option<Shared> {
+        let key = format!("{formats} {url}");
+        let mut pool = self.0.borrow_mut();
+        if let Some(i) = pool.iter().position(|(k, _)| *k == key) {
+            if pool[i].1.borrow_mut().usable() {
+                return Some(pool[i].1.clone());
+            }
+            pool.remove(i);
+        }
+        let links = Rc::new(RefCell::new(Links::start(program, formats, url)?));
+        if pool.len() >= KEPT {
+            pool.remove(0);
+        }
+        pool.push((key, links.clone()));
+        Some(links)
+    }
+
+    /// Lets go of everything, stopping what is still being fetched.
+    pub fn clear(&self) {
+        self.0.borrow_mut().clear();
+    }
+}
+
 /// A yt-dlp run in the background. Dropping it stops yt-dlp and deletes the
 /// file, so keep it until mpv exits.
 pub struct Links {
@@ -70,13 +117,10 @@ fn prefix() -> String {
 }
 
 impl Links {
-    /// Starts fetching, if it is the kind of video this helps with.
-    /// The formats are the ones Watch and Listen would ask for.
-    pub fn fetch(v: &Video, watch: &str, listen: &str) -> Option<Self> {
-        if v.live || v.source != Source::YouTube || !term::on_path("yt-dlp") {
-            return None;
-        }
-        Self::start("yt-dlp", &format!("{watch},{listen}"), &v.url)
+    /// Whether they are on their way, or arrived and still work.
+    fn usable(&mut self) -> bool {
+        let failed = matches!(self.child.try_wait(), Ok(Some(s)) if !s.success());
+        !failed && self.started.elapsed() < FRESH
     }
 
     fn start(program: &str, formats: &str, url: &str) -> Option<Self> {
@@ -242,6 +286,29 @@ mod tests {
                 .is_none()
         );
         assert!(Links::start("crabtube-no-such-program", "f", "u").is_none());
+    }
+
+    #[test]
+    fn pool_reuses_and_replaces() {
+        let pool = Pool::default();
+        let a = pool.get_with("true", "f", "a").unwrap();
+        assert!(Rc::ptr_eq(&a, &pool.get_with("true", "f", "a").unwrap()));
+        assert!(!Rc::ptr_eq(&a, &pool.get_with("true", "other", "a").unwrap()));
+
+        // One that failed is fetched again.
+        let bad = pool.get_with("false", "f", "b").unwrap();
+        assert!(bad.borrow_mut().ready(Choice::Watch).is_none());
+        assert!(!Rc::ptr_eq(&bad, &pool.get_with("true", "f", "b").unwrap()));
+
+        // Links in use outlive the pool's interest in them.
+        for i in 0..KEPT {
+            pool.get_with("true", "f", &i.to_string()).unwrap();
+        }
+        assert_eq!(pool.0.borrow().len(), KEPT);
+        assert!(a.borrow().file.exists());
+        let file = a.borrow().file.clone();
+        drop(a);
+        assert!(!file.exists());
     }
 
     #[test]

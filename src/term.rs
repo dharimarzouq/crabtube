@@ -70,6 +70,8 @@ pub fn guard_terminal() {
         tty::restore();
         leave_screen();
         out("\x1b[?25h");
+        crate::preview::cleanup();
+        crate::links::cleanup();
         std::process::exit(130);
     });
 }
