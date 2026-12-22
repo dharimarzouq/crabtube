@@ -72,6 +72,7 @@ pub fn guard_terminal() {
         out("\x1b[?25h");
         crate::preview::cleanup();
         crate::links::cleanup();
+        crate::history::finish();
         std::process::exit(130);
     });
 }
