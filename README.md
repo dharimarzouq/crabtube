@@ -1,4 +1,4 @@
-# CrabTube
+# <img src="assets/icon/crabtube.png" width="40" align="top" alt=""> CrabTube
 
 [![CI](https://github.com/dharimarzouq/crabtube/actions/workflows/ci.yml/badge.svg)](https://github.com/dharimarzouq/crabtube/actions/workflows/ci.yml)
 
@@ -42,6 +42,18 @@ the whole title, even the part that's cut off.
 ### Watch, download or listen
 
 ![A large thumbnail above a menu with Watch, Download and Listen](docs/images/action.png)
+
+### The video player
+
+Videos open in their own window. Point at the seek bar to see the time you'd jump
+to. The volume slider, speed and fullscreen are along the bottom.
+
+![A video playing, with its title, a seek bar showing the time under the pointer, audio track, subtitle and volume controls, 10-second skip buttons, speed and fullscreen](docs/images/player.jpg)
+
+Click the subtitle button to pick a language, or the one beside it for audio
+tracks.
+
+![A list of subtitles over the video: English, French and Spanish](docs/images/subtitles.jpg)
 
 ### Now Playing
 
@@ -95,8 +107,9 @@ It installs [Scoop](https://scoop.sh) if you don't have it, uses it to install
 whichever of fzf, yt-dlp, deno, ffmpeg and mpv are missing, then puts `crabtube.exe`
 in `%LOCALAPPDATA%\Programs\crabtube` and adds it to your PATH. Nothing needs
 administrator rights. With Windows Terminal, it also adds **CrabTube** to the
-Start menu, which opens in a window without the title bar and tabs. Run the same line again to update CrabTube and the tools
-Scoop installed that YouTube changes tend to break (yt-dlp, deno and mpv).
+Start menu, with its own icon, which opens in a window without the title bar and
+tabs. Run the same line again to update CrabTube and the tools Scoop installed
+that YouTube changes tend to break (yt-dlp, deno and mpv).
 [`install.ps1`](install.ps1) is short if you'd like to read it first.
 
 To uninstall, delete `%LOCALAPPDATA%\Programs\crabtube` and the Start menu
