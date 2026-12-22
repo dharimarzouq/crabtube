@@ -167,7 +167,7 @@ fn card_margin((cols, rows): (usize, usize), height: usize) -> String {
 
 /// Whether the installed fzf is at least this version, so newer options are
 /// only used where they exist (Debian and Ubuntu ship 0.44).
-fn at_least(major: u32, minor: u32) -> bool {
+pub fn at_least(major: u32, minor: u32) -> bool {
     static VERSION: OnceLock<Option<(u32, u32)>> = OnceLock::new();
     VERSION
         .get_or_init(|| {
@@ -193,8 +193,9 @@ fn parse_version(s: &str) -> Option<(u32, u32)> {
 }
 
 /// A bind that places the cursor on the n-th (0-based) row.
+/// Newer fzf versions reach `start` before they have any rows, so wait for `load`.
 pub fn start_at(n: usize) -> String {
-    format!("--bind=start:pos({})", n + 1)
+    format!("--bind=load:pos({})", n + 1)
 }
 
 /// One menu row: what `menu` returns, and what the user sees.
@@ -328,7 +329,12 @@ pub fn prompt_query(prompt: &str, initial: &str) -> Result<String> {
 
 /// Makes a value safe for a tab-delimited, line-oriented fzf row.
 pub fn clean_field(s: &str) -> String {
-    s.replace(['\t', '\n', '\r'], " ").trim().to_string()
+    // Terminals disagree on how wide U+FE0F ("draw as emoji") makes the
+    // character before it, which would knock columns out of line.
+    s.replace(['\t', '\n', '\r'], " ")
+        .replace('\u{fe0f}', "")
+        .trim()
+        .to_string()
 }
 
 #[cfg(test)]
@@ -371,5 +377,6 @@ mod tests {
     #[test]
     fn cleans_fields() {
         assert_eq!(clean_field(" a\tb\nc\r "), "a b c");
+        assert_eq!(clean_field("❄\u{fe0f} snow"), "❄ snow");
     }
 }

@@ -4,6 +4,7 @@ use crate::app::App;
 use crate::audioui::{self, AudioUi, EXIT_NEXT, EXIT_STOP, Track};
 use crate::config::{expand_path, validate_quality};
 use crate::error::Result;
+use crate::fzf::clean_field;
 use crate::media::{Source, Video};
 use crate::sponsorblock;
 use crate::term::{self, require_tools};
@@ -142,8 +143,8 @@ fn run_mpv(args: &[String], status_line: bool) -> Result<Option<i32>> {
 fn track(v: &Video) -> Track {
     let details = [v.views.as_str(), v.published.as_str()];
     Track {
-        title: v.title.clone(),
-        channel: v.author.clone(),
+        title: clean_field(&v.title),
+        channel: clean_field(&v.author),
         duration: v.duration.clone(),
         details: details
             .into_iter()

@@ -119,13 +119,14 @@ pub fn run(args: &[String]) -> i32 {
     let mut lines: Vec<String> = Vec::new();
     match kind.as_str() {
         "search" => {
-            // Blank, title (up to 3 lines), channel, blank, 3 details.
-            lines.extend(thumbnail(Path::new(field(2)), w, h.saturating_sub(9)));
-            lines.push(String::new());
-            lines.extend(ui::wrap(field(1), w, 3).iter().map(|t| style::bold(t)));
-            lines.push(style::accent(&ui::pad(field(4), w)));
-            lines.push(String::new());
-            lines.extend(details(field(3), field(5), field(6)));
+            let summary = |w: usize| {
+                let mut text: Vec<String> = ui::wrap(field(1), w, 3).iter().map(|t| style::bold(t)).collect();
+                text.push(style::accent(&ui::pad(field(4), w)));
+                text.push(String::new());
+                text.extend(details(field(3), field(5), field(6)));
+                text
+            };
+            lines = beside_or_above(Path::new(field(2)), w, h, summary);
         }
         "poster" => {
             lines.extend(thumbnail(
@@ -149,12 +150,15 @@ pub fn run(args: &[String]) -> i32 {
             let name = field(1);
             let dir = std::env::var(DIR_ENV).unwrap_or_default();
             let path = Path::new(&dir).join(name);
-            lines.extend(thumbnail(&thumbnail_for(&path), w, h.saturating_sub(7)));
-            lines.push(String::new());
-            lines.extend(ui::wrap(&display_name(name), w, 3).iter().map(|t| style::bold(t)));
-            lines.push(String::new());
-            lines.push(detail("type", &file_type(name)));
-            lines.push(detail("size", &file_size(&path)));
+            let summary = |w: usize| {
+                let title = ui::wrap(&display_name(name), w, 3);
+                let mut text: Vec<String> = title.iter().map(|t| style::bold(t)).collect();
+                text.push(String::new());
+                text.push(detail("type", &file_type(name)));
+                text.push(detail("size", &file_size(&path)));
+                text
+            };
+            lines = beside_or_above(&thumbnail_for(&path), w, h, summary);
         }
         _ => return 2,
     }
@@ -163,6 +167,35 @@ pub fn run(args: &[String]) -> i32 {
     use std::io::Write;
     let _ = std::io::stdout().lock().write_all(text.as_bytes());
     0
+}
+
+/// A thumbnail with text under it, or beside it when the pane is too short
+/// for a decent picture on top. `text` gets the width it may use.
+fn beside_or_above(image: &Path, w: usize, h: usize, text: impl Fn(usize) -> Vec<String>) -> Vec<String> {
+    let below = text(w);
+    let room = h.saturating_sub(below.len() + 1);
+    if room >= 8 || w < 50 {
+        let mut lines = thumbnail(image, w, room);
+        if !lines.is_empty() {
+            lines.push(String::new());
+        }
+        lines.extend(below);
+        return lines;
+    }
+    let rows = h.saturating_sub(1);
+    let cols = (rows * 32 / 9).min(w / 2);
+    let art = thumbnail(image, cols, rows);
+    if art.is_empty() {
+        return below;
+    }
+    let text = text(w - cols - 3);
+    let blank = " ".repeat(cols);
+    (0..art.len().max(text.len()))
+        .map(|r| {
+            let left = art.get(r).unwrap_or(&blank);
+            format!("{left}   {}", text.get(r).map_or("", String::as_str))
+        })
+        .collect()
 }
 
 /// A caption and its value, lined up with the others.

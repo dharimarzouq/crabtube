@@ -8,7 +8,6 @@
 use crate::theme::{self, style};
 use crate::{term, thumb, ui};
 use std::path::{Path, PathBuf};
-use unicode_width::UnicodeWidthStr;
 
 /// mpv's exit codes for our own keys, clear of the ones it uses (0 to 4).
 pub const EXIT_STOP: i32 = 20;
@@ -43,10 +42,27 @@ local function clock(t)
   return string.format("%d:%02d", m, s)
 end
 
+-- Before 0.39 mpv measured status lines in bytes, so a bar of 3-byte
+-- characters seemed to wrap and every redraw climbed up the screen. Those
+-- versions get a solid bar of coloured spaces instead.
+local major, minor = mp.get_property("mpv-version", ""):match("(%d+)%.(%d+)")
+local SOLID = COLOUR and major and tonumber(major) == 0 and tonumber(minor) < 39
+
+local function block(c, n)
+  return string.format("\27[48;2;%d;%d;%dm%s\27[0m", c[1], c[2], c[3], string.rep(" ", n))
+end
+
 -- A bar w columns wide with a handle at fraction f: ━━━━●─────
 local function bar(f, w)
   local at = math.floor(math.max(0, math.min(1, f)) * (w - 1) + 0.5)
   local out = {}
+  if SOLID then
+    for i = 0, at - 1 do out[#out + 1] = block(blend(i / (w - 1)), 1) end
+    return table.concat(out) .. block(TEXT, 1) .. block(LINE, w - 1 - at)
+  end
+  if not COLOUR then
+    return string.rep("=", at) .. "o" .. string.rep("-", w - 1 - at)
+  end
   for i = 0, at - 1 do out[#out + 1] = paint(blend(i / (w - 1)), "━") end
   return table.concat(out) .. paint(TEXT, "●") .. paint(LINE, string.rep("─", w - 1 - at))
 end
@@ -209,9 +225,11 @@ fn script(l: &Layout, live: bool, queue: bool) -> String {
         keys.push(("n", "next"));
     }
     keys.push(("q", "stop"));
-    // Shorter terminals would wrap the line, so drop hints that don't fit.
-    while keys.len() > 1 && hints_width(&keys) > l.width {
-        keys.remove(keys.len() - 2);
+    // Drop hints that don't fit, the least needed first.
+    for key in ["↑↓", "m", "+ -", "←→", "n", "space"] {
+        if hints_bytes(&keys) > l.width {
+            keys.retain(|(k, _)| *k != key);
+        }
     }
     LUA.replace(" or LIVE", if live { " or true" } else { "" })
         .replace("@WIDTH@", &l.width.to_string())
@@ -230,9 +248,11 @@ fn script(l: &Layout, live: bool, queue: bool) -> String {
         .replace("@QUEUE@", &queue.to_string())
 }
 
-fn hints_width(keys: &[(&str, &str)]) -> usize {
+/// The size of the hints line in bytes, which is how older mpv versions
+/// measure it (never less than its width).
+fn hints_bytes(keys: &[(&str, &str)]) -> usize {
     keys.iter()
-        .map(|(k, d)| k.width() + d.width() + 5)
+        .map(|(k, d)| k.len() + d.len() + 5)
         .sum::<usize>()
         .saturating_sub(4)
 }

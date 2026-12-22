@@ -392,9 +392,15 @@ impl ListView {
             };
         }
         let preview = cols * 37 / 100;
+        // Older versions add 4 columns to a borderless preview.
+        let asked = if fzf::at_least(0, 57) {
+            preview
+        } else {
+            preview - 4
+        };
         ListView {
             text: inner.saturating_sub(preview + 3),
-            preview_window: format!("--preview-window=right,{preview},border-none"),
+            preview_window: format!("--preview-window=right,{asked},border-none"),
             indent: 3,
         }
     }
